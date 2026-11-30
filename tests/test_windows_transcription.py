@@ -3,6 +3,7 @@ import sys
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -77,13 +78,61 @@ class WindowsTranscriptionTests(unittest.TestCase):
 
     def run_pair(self, events=None):
         events = events or Mock()
+        for name in ("mic.wav", "system.wav"):
+            with wave.open(str(self.path / name), "wb") as output:
+                output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                output.writeframes(b"\x01\x00" * 100)
         with patch.object(notes.sys, "platform", "win32"), patch.object(notes, "CUDA_DISABLED", False), \
-                patch.object(notes, "has_audio_frames", return_value=True), \
+                patch.object(notes, "has_non_silent_samples", return_value=True), \
                 patch.object(notes, "configure_cuda_dll_paths"), \
                 patch.object(notes, "prepare_audio_for_whisper", side_effect=lambda path: path), \
                 patch.object(notes, "emit", events):
             notes.transcribe_pair(self.path, "large-v3-turbo", "auto")
             return events
+
+    def test_pair_skips_missing_empty_and_silent_tracks(self):
+        model = Mock()
+        model.transcribe.return_value = ([], Mock(language="ja", language_probability=1.0))
+        prepare = Mock(side_effect=lambda path: path)
+        self.factory.side_effect = None
+        self.factory.return_value = model
+        tracks = [self.path / name for name in ("mic.wav", "system.wav")]
+        for states in (("silent", "signal"), ("signal", "silent"), ("missing", "signal"),
+                       ("signal", "empty"), ("silent", "silent")):
+            with self.subTest(states=states):
+                prepare.reset_mock()
+                model.reset_mock()
+                for track, state in zip(tracks, states):
+                    track.unlink(missing_ok=True)
+                    if state == "missing":
+                        continue
+                    with wave.open(str(track), "wb") as output:
+                        output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+                        if state != "empty":
+                            output.writeframes((b"\x01\x00" if state == "signal" else b"\x00\x00") * 100)
+                with patch.object(notes.sys, "platform", "win32"), \
+                        patch.object(notes, "prepare_audio_for_whisper", prepare), \
+                        patch.object(notes, "configure_cuda_dll_paths"), patch.object(notes, "emit"):
+                    notes.transcribe_pair(self.path, "large-v3-turbo", "cpu")
+                if "signal" in states:
+                    prepare.assert_called_once_with(tracks[states.index("signal")])
+                    model.transcribe.assert_called_once()
+                else:
+                    prepare.assert_not_called()
+                    model.transcribe.assert_not_called()
+                for track in tracks:
+                    result = json.loads(track.with_name(f"{track.stem}_transcript.json").read_text(encoding="utf-8"))
+                    self.assertEqual(result["segments"], [])
+                    self.assertNotIn("error", result)
+
+    def test_truncated_wav_is_not_treated_as_silence(self):
+        path = self.path / "mic.wav"
+        with wave.open(str(path), "wb") as output:
+            output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            output.writeframes(b"\x01\x00" * 100)
+        path.write_bytes(path.read_bytes()[:-2])
+        with self.assertRaisesRegex(notes.UserFacingError, "truncated PCM data"):
+            notes.has_non_silent_samples(path)
 
     def test_integrated_pair_reuses_model_and_writes_both_results(self):
         model = Mock()

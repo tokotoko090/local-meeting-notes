@@ -1,11 +1,12 @@
 {
   "name": "local-meeting-notes",
-  "version": "1.0.0",
+  "version": "1.2.0",
+  "macVersion": "1.2.0",
   "private": true,
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.cjs",
-    "start:browser": "node scripts/start-browser.cjs",
+    "install:dev": "node scripts/install-dev.cjs",
     "build": "vite build && tsc --noEmit",
     "build:windows": "powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1",
     "preview": "vite preview",
@@ -15,16 +16,18 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^42.4.1",
+    "electron": "42.11.18",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.7.2",
-    "vite": "^6.0.7"
+    "vite": "6.4.6"
   },
   "devDependencies": {
+    "@electron/asar": "^4.3.0",
     "@electron/packager": "^20.3.0",
     "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3"
+    "@types/react-dom": "^19.2.3",
+    "resedit": "^2.0.3"
   }
 }

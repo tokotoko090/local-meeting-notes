@@ -27,6 +27,16 @@ class WindowsTranscriptionSession:
             "config.json", "model.bin", "tokenizer.json",
         ))
 
+    @classmethod
+    def cached_model(cls, model_name: str) -> str | None:
+        from faster_whisper.utils import download_model
+
+        try:
+            candidate = download_model(model_name, local_files_only=True)
+            return candidate if cls._complete(candidate) else None
+        except OSError:
+            return None
+
     def get_model(self, model_name: str, device: str, compute_type: str,
                   status: Callable[[str], None] | None = None) -> Any:
         from faster_whisper import WhisperModel
@@ -38,13 +48,7 @@ class WindowsTranscriptionSession:
         if model_name in self._download_errors:
             raise self._download_errors[model_name]
         if model_name not in self._paths:
-            cached = None
-            try:
-                candidate = download_model(model_name, local_files_only=True)
-                if self._complete(candidate):
-                    cached = candidate
-            except OSError:
-                pass
+            cached = self.cached_model(model_name)
             if cached is None:
                 if status:
                     status(f"{model_name}のモデルをダウンロードしています。初回は時間がかかります。")

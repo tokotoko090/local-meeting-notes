@@ -2,30 +2,32 @@
 
 Windows / macOS向けのローカル議事録作成ツールです。
 
-v1.0.0の配布対象はWindows 10 / 11の64bit版です。[最新版のインストーラー](https://github.com/tokotoko090/local-meeting-notes/releases/latest)から導入できます。Git、Python、Node.jsのインストールは不要です。Mac版のソースは維持していますが、今回のReleaseにMac版の配布物は含みません。
+Windows の一般配布版は [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest) から入手できます。
 
 ## Mac版（Apple Silicon / macOS 15以降）
 
 Mac版は `npm run build:mac` で作成した `Local Meeting Notes.app` をFinderから起動します。追加の音声ドライバーは不要です。初回録音時にマイクと画面収録・システムオーディオを許可してください。macOSの共有選択画面が出た場合はディスプレイを選択します。映像は保存しません。
 
-標準保存先は `~/Documents/Local Meeting Notes`。初回のモデル取得にはネット接続が必要で、取得済みモデルはオフラインで利用できます。文字起こしはMLX WhisperでApple SiliconのGPUを使用し、CPUへの切り替えは行いません。Mac版の自動更新は未対応です。
+標準保存先は `~/Documents/Local Meeting Notes`。初回のモデル取得にはネット接続が必要で、取得済みモデルはオフラインで利用できます。文字起こしには MLX Whisper と Apple Silicon の GPU を使います。Mac 版は現在、開発ビルドを利用できます。
 
 モデルは `base`（軽量・高速）、`small`（速度と精度のバランス）、`medium`（精度重視）、`large-v3`（高精度・メモリ消費大）、`large-v3-turbo`（高精度と速度のバランス）の5種類です。初期値は `large-v3-turbo`。選択したモデルだけを初回に取得します。Mac版には処理デバイスの選択欄はありません。メモリ不足の場合は録音を保持したまま、小さいモデルで再実行できます。
 
-セットアップ、ビルド、権限、終了時の動作は [Mac版の説明](native/macos/README.md) を参照してください。以下のインストーラー・CUDA・アップデートの説明はWindows版向けです。
+セットアップ、ビルド、権限、終了時の動作は [Mac版の説明](native/macos/README.md) を参照してください。以下のインストーラー・CUDAの説明はWindows版向けです。
 
 マイク音声とPCから出ている音声を別々に録音し、PC上で文字起こしして、ChatGPTに貼り付けやすいMarkdownプロンプトを作成します。OpenAI APIは使いません。録音ファイルや文字起こし結果は、手動で共有しない限りこのPC内に残ります。
 
 ## インストール方法
 
-1. [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest)から最新版の `LocalMeetingNotesSetup-x.y.z.exe` をダウンロードします。
+1. 配布された `LocalMeetingNotesSetup-x.y.z.exe` を用意します。
 2. ダウンロードしたインストーラーを実行します。
 3. インストールが終わると、デスクトップとスタートメニューに `Local Meeting Notes` のショートカットが作成されます。
 4. ショートカットから起動します。
 
 インストール先は現在のWindowsユーザー配下です。管理者権限は不要です。
 
-FFmpegとアプリの実行環境は同梱しています。NVIDIA GPUがなくてもCPUで文字起こしできます。初回のモデル取得にはインターネット接続と空き容量が必要です。取得に失敗しても録音は残るため、接続を確認して「保存済み音声」から再実行してください。
+NVIDIA GPU がなくても CPU で文字起こしできます。初回のモデル取得にはインターネット接続と空き容量が必要です。取得に失敗しても録音は残ります。接続を確認し、「保存済み音声」から再実行してください。同梱ライブラリは [第三者ライセンス](THIRD_PARTY_NOTICES.md) を参照してください。
+
+Python、Node.js、FFmpeg の事前インストールは不要です。「モデルを準備」で必要容量と取得状況を確認できます。「録音のみ（文字起こしは後で）」を選ぶと、モデルの準備前でも録音できます。
 
 インストーラーはコード署名を付けていません。WindowsのSmartScreenで警告が出る場合は、入手元がこのリポジトリのReleaseであることを確認してください。
 
@@ -37,19 +39,17 @@ FFmpegとアプリの実行環境は同梱しています。NVIDIA GPUがなく�
 
 デスクトップまたはスタートメニューの `Local Meeting Notes` を開きます。
 
-起動するとローカルサーバーが立ち上がり、通常は既定のブラウザで次の画面が開きます。
+Windows の Stable 版は起動時に更新を確認し、ダウンロードしたインストーラーを SHA-256 で照合します。録音・文字起こし・未保存の編集がない状態でアプリを閉じると更新が適用されます。「設定 → アップデート」から状態の確認、手動更新、自動更新の無効化ができます。
 
-```text
-http://127.0.0.1:8765
-```
+Windowsデスクトップ版は専用ウィンドウで開きます。終了するには右上の「×」か Alt+F4 を使います。録音の準備中・録音中・文字起こし中は、作業に戻る、最小化して処理を続ける、保存して終了する、のいずれかを選べます。最小化した画面はタスクバーから開けます。
 
-ブラウザが自動で開かない場合は、上のURLを手動で開いてください。
+手動で上書き更新する場合は、先にアプリを終了してから新しいインストーラーを実行してください。
 
 ## 基本的な使い方
 
 1. 会議参加者に録音の同意を取り、`新しく録音` タブを開きます。
 2. マイクと再生音の録音対象を確認します。Macではアプリを問わずMacの再生音全体が対象になります。
-3. `文字起こしモデル` を選びます。Macの標準は `large-v3-turbo`、Windowsは `base` です。モデルの説明は選択欄の下に表示します。
+3. `文字起こしモデル` を選びます。新規設定の標準は `large-v3-turbo` です。モデルの説明は選択欄の下に表示します。
 4. 必要に応じて `録音の保存先` の `変更` から保存先を選びます。保存先は次回起動以降も保持されます。
 5. `録音を開始` を押します。録音中は経過時間と使用中の音声入力を表示します。
 6. 会議が終わったら `録音を停止して文字起こし` を押し、処理完了を待ちます。
@@ -105,19 +105,6 @@ output/
 
 この操作では、選択したフォルダ内の `mic_transcript.json`、`system_transcript.json`、`transcript.md`、`chatgpt_prompt.md` が上書きされます。
 
-## アップデート方法
-
-Windows版は `設定` の `アップデート` から更新できます。
-
-1. `確認` を押して、GitHub Releasesに新しいバージョンがあるか確認します。
-2. 新しいバージョンがある場合は `ダウンロード` を押します。
-3. ダウンロード後、`インストール` を押します。
-4. インストーラーが起動するので、そのまま更新します。
-
-録音・文字起こし・入力テスト中は更新できません。処理を終えてから実行してください。v1.0.0以降は、ダウンロードしたインストーラーのサイズとSHA-256を検証し、インストール直前にも再検証します。検証に失敗した場合は再ダウンロードしてください。
-
-更新はアンインストールせず、同じインストール先へ上書きします。v0.2.9・v0.3.0候補からの更新でも設定と録音を保持します。
-
 ## よくあるトラブル
 
 ### PC側の音声が録音されない
@@ -150,10 +137,6 @@ Windowsのサウンド設定でマイクが有効か確認してください。U
 
 古いインストーラー版では、文字起こし中の無音検出に必要な `onnxruntime` が同梱されていない場合があります。最新版へアップデートしてください。
 
-### アップデート確認が失敗する
-
-インターネット接続と、GitHub Releasesが公開されているかを確認してください。公開Releaseがない場合、アプリは更新を見つけられません。
-
 ## アンインストール
 
 Windowsの「インストールされているアプリ」から `Local Meeting Notes` をアンインストールできます。
@@ -175,9 +158,8 @@ Windowsの「インストールされているアプリ」から `Local Meeting 
 開発に必要なもの:
 
 - Windows 10 / 11
-- Node.js 20以上
-- Python 3.11以上
-- ffmpeg
+- Node.js 22.12以上
+- Python 3.12
 - NSIS
 
 開発環境のセットアップ:
@@ -185,14 +167,14 @@ Windowsの「インストールされているアプリ」から `Local Meeting 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-npm.cmd install
+.\.venv\Scripts\python.exe -m pip install -r backend\installer-requirements.txt -r backend\build-requirements.txt
+npm.cmd ci
 ```
 
-開発用に起動:
+Dev を導入または更新する:
 
 ```powershell
-npm.cmd run start:browser
+npm.cmd run install:dev
 ```
 
 Windowsインストーラーを作成:
@@ -207,13 +189,7 @@ npm.cmd run build:windows
 release\LocalMeetingNotesSetup-x.y.z.exe
 ```
 
-## リリース手順
-
-Mac・Windowsは同じソースとバージョンで管理します。WindowsのビルドはGitHub Actions、MacのビルドはApple Silicon Macで実行します。タグのpushだけでは公開しません。
-
-v1.0.0はWindows単独で公開します。配布スクリプトの `--platforms windows` を指定し、Windowsの成果物と実機検証の結果を確認してから正式公開します。両OSを配布する場合は従来どおり同じコミット・バージョンの成果物を集約します。[ビルド・検証・公開手順](docs/RELEASING.md)を参照してください。
-
-Windowsのアプリ内更新は最新の正式リリースにある `LocalMeetingNotesSetup-x.y.z.exe` を参照するため、正式リリースにはWindowsのインストーラーを必ず含めます。Macのアプリ内更新は未対応です。
+Dev はオレンジ色のアイコンとアプリ名で識別できます。録音と設定の移行、Mac での作業、OS ごとの公開手順は [開発と正式リリース](docs/RELEASING.md) を参照してください。
 
 ## プライバシーと同意
 

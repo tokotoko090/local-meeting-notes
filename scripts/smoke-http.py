@@ -55,8 +55,6 @@ with tempfile.TemporaryDirectory(prefix='meeting-http-') as temp:
         assert call('/api/settings')['prompt_template'] == custom
         assert call('/api/settings', {'prompt_template': settings['default_prompt_template']})['ok']
         assert prompt.read_text(encoding='utf-8') == edited
-        assert not call('/api/update/check')['update_available']
-        assert not call('/api/update/download', {})['ok']
         try:
             call('/api/shutdown', {}, origin='https://example.org')
             raise AssertionError('foreign origin was allowed')

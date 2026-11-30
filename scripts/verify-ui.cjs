@@ -28,10 +28,10 @@ async function button(text) {
   }, text);
   assert(result, `Enabled button missing: ${text}`);
 }
-async function scenario(name, width = 1040, height = 840, theme = 'light') {
+async function scenario(name, width = 1040, height = 840, theme = 'light', query = {}) {
   nativeTheme.themeSource = theme;
   win.setContentSize(width, height);
-  await win.loadURL(`${origin}/?scenario=${name}`);
+  await win.loadURL(`${origin}/?${new URLSearchParams({ scenario: name, ...query })}`);
   await until(() => !!document.querySelector('main'));
   if (name !== 'loading') {
     await until(() => !!document.querySelector('#model')?.options.length || document.body.innerText.includes('Apple Silicon') || !!document.querySelector('[role=tab]'));
@@ -167,9 +167,11 @@ app.whenReady().then(async () => {
     await check(`${theme}-keyboard-and-mock-flow`, () => interactions(theme));
   }
   await check('windows-features', async () => {
-    await scenario('windows'); await button('設定');
+    await scenario('windows', 1040, 840, 'light', { desktop: 'windows' });
+    assert.equal(await js(() => !!document.querySelector('header [aria-label="保存して終了"]')), false, 'Windows desktop uses its title-bar Close button');
+    await button('設定');
     const text = await js(() => document.body.innerText);
-    assert(/CUDA/.test(text), 'CUDA setup retained'); assert(/アップデート|更新/.test(text), 'Update controls retained');
+    assert(/CUDA/.test(text), 'CUDA setup retained'); assert(!/アップデート/.test(text), 'No updater controls');
     assert(await js(() => !!document.querySelector('#transcribe-device,#model-device')), 'Windows device selection retained');
     await capture('windows-settings');
   });

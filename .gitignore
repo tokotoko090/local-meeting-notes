@@ -2,11 +2,14 @@ node_modules/
 build/
 dist/
 dist-app/
+production/
+production-dev/
 dist-app-lite/
 output/
 release/
 vendor/
 .venv/
+.venv-release/
 __pycache__/
 *.pyc
 *.log

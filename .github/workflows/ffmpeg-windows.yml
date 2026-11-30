@@ -1,0 +1,23 @@
+name: Windows 用 FFmpeg
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**']
+    paths: ['.github/workflows/ffmpeg-windows.yml', 'scripts/build-windows-ffmpeg.sh']
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64-posix
+      - run: bash scripts/build-windows-ffmpeg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-windows-x64
+          path: vendor/ffmpeg-windows-x64/
+          if-no-files-found: error

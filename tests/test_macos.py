@@ -52,11 +52,8 @@ class MacTests(unittest.TestCase):
         with patch.object(notes.sys, 'platform', 'win32'), patch.object(notes, 'CUDA_DISABLED', False):
             self.assertEqual(notes.whisper_runtime_attempts('auto'), [('cuda', 'float16'), ('cpu', 'int8')])
 
-    def test_mac_update_and_gpu_routes_never_download_windows_files(self):
-        with patch.object(server.sys, 'platform', 'darwin'), patch.object(server, 'latest_release_info', side_effect=AssertionError('network call')):
-            self.assertFalse(server.check_update()['update_available'])
-            self.assertFalse(server.download_update()['ok'])
-            self.assertFalse(server.install_update()['ok'])
+    def test_mac_gpu_route_never_downloads_windows_files(self):
+        with patch.object(server.sys, 'platform', 'darwin'):
             self.assertFalse(server.setup_gpu_runtime()['ok'])
 
     def test_settings_persist_unicode_directory(self):

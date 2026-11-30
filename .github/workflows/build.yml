@@ -1,0 +1,111 @@
+name: Windows・macOS ビルド
+on:
+  pull_request:
+  push:
+    branches: [master, 'codex/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg-windows.yml
+
+  windows:
+    needs: ffmpeg
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-windows-x64
+          path: vendor/ffmpeg-windows-x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: choco install nsis -y --no-progress
+      - run: python -m pip install -r backend/installer-requirements.txt -r backend/build-requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: node --test tests/updater.test.cjs
+      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies
+      - run: python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe
+      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies -Dev
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-installers
+          path: |
+            release/LocalMeetingNotesSetup-*.exe
+            release/LocalMeetingNotesDevSetup-*.exe
+          if-no-files-found: error
+
+  windows-clean:
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-installers
+          path: release
+      - name: 既存キャッシュなしのインストールと文字起こし
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --output release/legacy.exe https://github.com/tokotoko090/local-meeting-notes/releases/download/v1.0.0/LocalMeetingNotesSetup-1.0.0.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = node -p "require('./package.json').version"
+          python scripts/verify-windows-clean.py --stable "release/LocalMeetingNotesSetup-$version.exe" --dev "release/LocalMeetingNotesDevSetup-$version.exe" --legacy release/legacy.exe
+
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          test "$(uname -m)" = arm64
+          command -v ffmpeg || brew install ffmpeg
+          brew list libomp >/dev/null || brew install libomp
+          LMN_CI_NO_METAL=1 PYTHON=python bash scripts/setup-mac.sh
+      - run: .venv-mlx/bin/python -m unittest discover -s tests -v
+      - run: node --test tests/updater.test.cjs
+      - run: npm run build:mac
+      - run: npm run build:mac -- --dev
+      - run: |
+          for app in release/*/*.app; do
+            codesign --verify --strict --deep "$app"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+          done
+          mount_dir="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir"' EXIT
+          for dmg in release/*.dmg; do
+            hdiutil verify "$dmg"
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg"
+            test -d "$mount_dir/Local Meeting Notes.app"
+            hdiutil detach "$mount_dir"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-ci
+          path: |
+            release/LocalMeetingNotes-macos-arm64-*.dmg
+            release/LocalMeetingNotes-macos-arm64-*.zip
+          if-no-files-found: error

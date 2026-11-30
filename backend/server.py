@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
-import base64
 import mimetypes
 import os
 import queue
@@ -14,7 +12,6 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
-import webbrowser
 import zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,11 +40,11 @@ if sys.platform == "darwin":
     WORK_ROOT = Path.home() / "Library" / "Application Support" / "Local Meeting Notes"
 WORK_ROOT = Path(os.environ.get("LOCAL_MEETING_NOTES_DATA_ROOT", str(WORK_ROOT)))
 PYTHON = sys.executable
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = os.environ.get("LOCAL_MEETING_NOTES_VERSION", "1.2.0")
+DEV_EDITION = os.environ.get("LOCAL_MEETING_NOTES_EDITION") == "dev"
+WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 APP_NAME = "Local Meeting Notes"
 WINDOWS_POWERSHELL = str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
-GITHUB_REPOSITORY = os.environ.get("LOCAL_MEETING_NOTES_REPOSITORY", "tokotoko090/local-meeting-notes")
-RELEASE_API_URL = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
 INSTALLER_ASSET_RE = re.compile(r"LocalMeetingNotesSetup-[0-9A-Za-z_.-]+\.exe$", re.IGNORECASE)
 STATIC_ROOT = Path(os.environ.get("LOCAL_MEETING_NOTES_STATIC_ROOT", str(RESOURCE_ROOT / "dist")))
 EVENTS: "queue.Queue[dict[str, Any]]" = queue.Queue()
@@ -70,9 +67,6 @@ LATEST_OUTPUT_DIR: str | None = None
 WORK_ROOT.mkdir(parents=True, exist_ok=True)
 LOG_PATH = WORK_ROOT / "server.log"
 SETTINGS_PATH = WORK_ROOT / "settings.json"
-DOWNLOADED_INSTALLER: Path | None = None
-DOWNLOADED_INTEGRITY: tuple[int, str] | None = None
-UPDATE_LOCK = threading.Lock()
 GPU_RUNTIME_ROOT = WORK_ROOT / "gpu-runtime"
 GPU_RUNTIME_PACKAGES = [
     ("nvidia-cublas-cu12", "12.9.2.10"),
@@ -96,7 +90,7 @@ def configure_standard_streams() -> None:
 
 
 def default_output_root() -> Path:
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" and not DEV_EDITION:
         return Path.home() / "Documents" / "Local Meeting Notes"
     return WORK_ROOT / "output"
 
@@ -233,16 +227,22 @@ def read_json_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
 
 
 def run_device_list() -> dict[str, Any]:
-    result = subprocess.run(
-        backend_args("list-devices", "--json"),
-        cwd=WORK_ROOT,
-        text=True,
-        capture_output=True,
-        check=False,
-        encoding="utf-8",
-        errors="replace",
-        env=backend_env(),
-    )
+    try:
+        result = subprocess.run(
+            backend_args("list-devices", "--json"),
+            cwd=WORK_ROOT,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            encoding="utf-8",
+            errors="replace",
+            env=backend_env(),
+            creationflags=WINDOWS_NO_CONSOLE,
+            timeout=15,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "devices": [], "error": "音声デバイスの読み込みに時間がかかっています。設定から再読み込みしてください。"}
     payload: dict[str, Any] = {"devices": []}
     if result.stdout.strip():
         try:
@@ -257,196 +257,13 @@ def run_device_list() -> dict[str, Any]:
     }
 
 
-def version_parts(version: str) -> tuple[int, ...]:
-    cleaned = version.strip().lstrip("vV")
-    parts: list[int] = []
-    for part in cleaned.split("."):
-        match = re.match(r"(\d+)", part)
-        parts.append(int(match.group(1)) if match else 0)
-    return tuple(parts)
-
-
-def is_newer_version(candidate: str, current: str) -> bool:
-    left = version_parts(candidate)
-    right = version_parts(current)
-    length = max(len(left), len(right), 3)
-    return left + (0,) * (length - len(left)) > right + (0,) * (length - len(right))
-
-
-def read_url_json(url: str) -> dict[str, Any]:
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": f"LocalMeetingNotes/{SERVER_VERSION}",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=12) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-
-def latest_release_info() -> dict[str, Any]:
-    release = read_url_json(RELEASE_API_URL)
-    tag_name = str(release.get("tag_name") or "")
-    version = tag_name.lstrip("vV")
-    selected_asset: dict[str, Any] | None = None
-    for asset in release.get("assets", []):
-        name = str(asset.get("name") or "")
-        if name == f"LocalMeetingNotesSetup-{version}.exe" and re.fullmatch(r"\d+\.\d+\.\d+", version):
-            selected_asset = asset
-            break
-    return {
-        "tag_name": tag_name,
-        "version": version,
-        "release_url": release.get("html_url"),
-        "asset": selected_asset,
-    }
-
-
-def check_update() -> dict[str, Any]:
-    if sys.platform == "darwin":
-        return {"ok": True, "supported": False, "current_version": SERVER_VERSION, "update_available": False}
-    try:
-        info = latest_release_info()
-    except urllib.error.HTTPError as exc:
-        return {"ok": False, "error": f"Could not check GitHub Releases: HTTP {exc.code}"}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"Could not check GitHub Releases: {exc}"}
-
-    asset = info.get("asset")
-    latest_version = str(info.get("version") or "")
-    available = bool(latest_version and is_newer_version(latest_version, SERVER_VERSION) and asset)
-    return {
-        "ok": True,
-        "current_version": SERVER_VERSION,
-        "latest_version": latest_version,
-        "update_available": available,
-        "release_url": info.get("release_url"),
-        "asset_name": asset.get("name") if asset else None,
-        "asset_size": asset.get("size") if asset else None,
-    }
-
-
-def download_update() -> dict[str, Any]:
-    if not UPDATE_LOCK.acquire(blocking=False):
-        return {"ok": False, "error": "An update is already in progress."}
-    try:
-        return _download_update()
-    finally:
-        UPDATE_LOCK.release()
-
-
-def _download_update() -> dict[str, Any]:
-    global DOWNLOADED_INSTALLER, DOWNLOADED_INTEGRITY
-    if sys.platform == "darwin":
-        return {"ok": False, "error": "Mac版の自動更新は未対応です。"}
-    if any_process_running() or MONITORS:
-        return {"ok": False, "error": "Finish the current recording or transcription before updating."}
-
-    # A failed refresh must not leave an older installer eligible to run.
-    DOWNLOADED_INSTALLER = None
-    DOWNLOADED_INTEGRITY = None
-    try:
-        info = latest_release_info()
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"Could not check GitHub Releases: {exc}"}
-
-    asset = info.get("asset")
-    latest_version = str(info.get("version") or "")
-    if not asset or not latest_version or not is_newer_version(latest_version, SERVER_VERSION):
-        return {"ok": False, "error": "No newer installer is available."}
-
-    url = str(asset.get("browser_download_url") or "")
-    name = str(asset.get("name") or f"LocalMeetingNotesSetup-{latest_version}.exe")
-    size = asset.get("size")
-    digest = str(asset.get("digest") or "")
-    expected_name = f"LocalMeetingNotesSetup-{latest_version}.exe"
-    if name != expected_name or not re.fullmatch(r"\d+\.\d+\.\d+", latest_version):
-        return {"ok": False, "error": "The installer name does not match the release version."}
-    if not isinstance(size, int) or size <= 0 or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        return {"ok": False, "error": "The release is missing installer size or SHA-256 verification data."}
-    if not url.startswith("https://"):
-        return {"ok": False, "error": "The latest release does not include a downloadable installer."}
-
-    target_dir = Path(tempfile.gettempdir()) / "LocalMeetingNotesUpdates"
-    target_dir.mkdir(parents=True, exist_ok=True)
-    target = target_dir / name
-    partial = target.with_suffix(".exe.part")
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": f"LocalMeetingNotes/{SERVER_VERSION}"}), timeout=60) as response:
-            with partial.open("wb") as handle:
-                shutil.copyfileobj(response, handle)
-        integrity = (size, digest.removeprefix("sha256:"))
-        verify_installer(partial, integrity)
-        os.replace(partial, target)
-    except Exception as exc:  # noqa: BLE001
-        try:
-            partial.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return {"ok": False, "error": f"Could not download installer: {exc}"}
-
-    DOWNLOADED_INSTALLER = target
-    DOWNLOADED_INTEGRITY = integrity
-    return {"ok": True, "installer_path": str(target), "latest_version": latest_version}
-
-
-def verify_installer(path: Path, integrity: tuple[int, str]) -> None:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    if path.stat().st_size != integrity[0] or digest.hexdigest() != integrity[1]:
-        raise ValueError("Installer size or SHA-256 verification failed. Download the update again.")
-
-
-def install_update() -> dict[str, Any]:
-    if not UPDATE_LOCK.acquire(blocking=False):
-        return {"ok": False, "error": "An update is already in progress."}
-    try:
-        return _install_update()
-    finally:
-        UPDATE_LOCK.release()
-
-
-def _install_update() -> dict[str, Any]:
-    global SHUTTING_DOWN
-    if sys.platform == "darwin":
-        return {"ok": False, "error": "Mac版の自動更新は未対応です。"}
-    if any_process_running() or MONITORS:
-        return {"ok": False, "error": "Finish the current recording or transcription before updating."}
-    if not DOWNLOADED_INSTALLER or not DOWNLOADED_INSTALLER.exists():
-        return {"ok": False, "error": "Download the update before installing it."}
-    try:
-        if DOWNLOADED_INTEGRITY is None:
-            raise ValueError("Download a verified installer before updating.")
-        verify_installer(DOWNLOADED_INSTALLER, DOWNLOADED_INTEGRITY)
-        def ps_quote(value: str) -> str:
-            return "'" + value.replace("'", "''") + "'"
-        launcher = (
-            f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; "
-            "Start-Sleep -Milliseconds 700; "
-            f"Start-Process -FilePath {ps_quote(str(DOWNLOADED_INSTALLER))} "
-            f"-WorkingDirectory {ps_quote(str(DOWNLOADED_INSTALLER.parent))} "
-            f"-ArgumentList {ps_quote('/D=' + str(ROOT))}"
-        )
-        subprocess.Popen(
-            [WINDOWS_POWERSHELL, "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", base64.b64encode(launcher.encode("utf-16-le")).decode("ascii")],
-            cwd=str(DOWNLOADED_INSTALLER.parent),
-            creationflags=subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0,
-        )
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"Could not start installer: {exc}"}
-    SHUTTING_DOWN = True
-    threading.Timer(0.2, lambda: os._exit(0)).start()
-    return {"ok": True}
-
-
-def shutdown_app() -> dict[str, Any]:
+def shutdown_app(*, idle_only: bool = False) -> dict[str, Any]:
     global SHUTTING_DOWN
     with PROCESS_LOCK:
         if SHUTTING_DOWN:
             return {"ok": True, "waiting": any_process_running()}
+        if idle_only and any_process_running():
+            return {"ok": False, "busy": True}
         SHUTTING_DOWN = True
         stop_audio_monitor()
         if RECORDER and RECORDER.poll() is None and RECORDER.stdin:
@@ -491,7 +308,8 @@ def capabilities() -> dict[str, Any]:
     from backend.windows_transcription import MODEL_NAMES
     result: dict[str, Any] = {
         "ok": True, "platform": sys.platform, "transcribe_devices": ["mlx"] if sys.platform == "darwin" else ["cpu", "auto", "cuda"],
-        "audio_monitor": sys.platform == "win32", "updates": sys.platform == "win32", "cuda_setup": sys.platform == "win32",
+        "audio_monitor": sys.platform == "win32", "cuda_setup": sys.platform == "win32",
+        "model_setup": sys.platform == "win32",
         "models": [{"id": name, "label": name} for name in MODEL_NAMES],
         "default_model": default_transcription_model(),
         "default_transcribe_device": "mlx" if sys.platform == "darwin" else "auto",
@@ -528,6 +346,7 @@ def nvidia_smi_status() -> dict[str, Any]:
             capture_output=True,
             timeout=6,
             check=False,
+            creationflags=WINDOWS_NO_CONSOLE,
         )
     except FileNotFoundError:
         return {"available": False, "reason": "driver_missing", "message": "NVIDIAドライバーが見つかりません。CPUで実行します。"}
@@ -685,6 +504,7 @@ def start_backend_process(args: list[str]) -> subprocess.Popen[str]:
             errors="replace",
             bufsize=1,
             env=env,
+            creationflags=WINDOWS_NO_CONSOLE,
         )
     except Exception:
         snapshot.unlink(missing_ok=True)
@@ -748,8 +568,6 @@ def stop_audio_monitor() -> dict[str, Any]:
 
 
 def start_audio_monitor(mic_device_index: int | None = None, system_device_index: int | None = None) -> dict[str, Any]:
-    if UPDATE_LOCK.locked():
-        return {"ok": False, "error": "Finish the update before testing audio."}
     with PROCESS_LOCK:
         if sys.platform != "win32":
             return {"ok": False, "error": "Audio monitoring is Windows-only."}
@@ -765,7 +583,8 @@ def start_audio_monitor(mic_device_index: int | None = None, system_device_index
                     args.extend(["--device-index", str(index)])
                 process = subprocess.Popen(backend_args(*args),
                     cwd=WORK_ROOT, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    encoding="utf-8", errors="replace", bufsize=1, env=backend_env())
+                    encoding="utf-8", errors="replace", bufsize=1, env=backend_env(),
+                    creationflags=WINDOWS_NO_CONSOLE)
                 MONITORS.append(process)
                 process.monitor_error = None
                 def drain(stream, source=source, process=process):
@@ -824,10 +643,9 @@ def start_recording(
     system_device_index: int | None = None,
     output_root: str = "",
     mic_device_id: str = "",
+    record_only: bool = False,
 ) -> dict[str, Any]:
     global RECORDER, LATEST_OUTPUT_DIR
-    if UPDATE_LOCK.locked():
-        return {"ok": False, "error": "Finish the update before recording."}
     stop_audio_monitor()
     if SHUTTING_DOWN or any_process_running():
         return {"ok": False, "error": "Another recording or transcription process is already running."}
@@ -837,6 +655,8 @@ def start_recording(
         return {"ok": False, "error": str(exc)}
 
     args = ["record", "--model", model, "--transcribe-device", transcribe_device]
+    if record_only:
+        args.append("--skip-transcribe")
     try:
         root = resolve_recording_root(output_root)
         root.mkdir(parents=True, exist_ok=True)
@@ -882,8 +702,6 @@ def resolve_output_dir(output_dir: str) -> Path:
 
 def start_transcription(output_dir: str, model: str, transcribe_device: str) -> dict[str, Any]:
     global TRANSCRIBER, LATEST_OUTPUT_DIR
-    if UPDATE_LOCK.locked():
-        return {"ok": False, "error": "Finish the update before transcribing."}
     stop_audio_monitor()
     if SHUTTING_DOWN or any_process_running():
         return {"ok": False, "error": "Another recording or transcription process is already running."}
@@ -927,7 +745,8 @@ def copy_text(text: str) -> dict[str, Any]:
     ]
     try:
         # Binary stdin preserves line endings as well as Unicode on Windows.
-        result = subprocess.run(command, input=text.encode("utf-8"), capture_output=True, check=False)
+        result = subprocess.run(command, input=text.encode("utf-8"), capture_output=True, check=False,
+                                creationflags=WINDOWS_NO_CONSOLE)
         return {"ok": result.returncode == 0, "error": result.stderr.decode("utf-8", errors="replace").strip()}
     except OSError as exc:
         return {"ok": False, "error": str(exc)}
@@ -1026,6 +845,7 @@ exit 3
         errors="replace",
         env=env,
         check=False,
+        creationflags=WINDOWS_NO_CONSOLE,
     )
     if result.returncode == 0 and result.stdout.strip():
         selected = result.stdout.strip().splitlines()[-1]
@@ -1089,9 +909,6 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/capabilities":
             self.send_json(capabilities())
             return
-        if parsed.path == "/api/update/check":
-            self.send_json(check_update())
-            return
         if parsed.path == "/api/devices":
             self.send_json(run_device_list())
             return
@@ -1100,6 +917,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/settings":
             self.send_json(settings_payload())
+            return
+        if parsed.path == "/api/model-setup" and sys.platform == "win32":
+            from backend import model_setup
+            self.send_json(model_setup.status(parse_qs(parsed.query).get("model", [""])[0]))
             return
         if parsed.path == "/api/events":
             query = parse_qs(parsed.query)
@@ -1136,6 +957,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_post(self) -> None:
         body = read_json_body(self)
+        if self.path == "/api/model-setup" and sys.platform == "win32":
+            from backend import model_setup
+            self.send_json(model_setup.prepare(str(body.get("model") or "")))
+            return
         if self.path == "/api/audio-monitor/start":
             indices = [body.get(key) for key in ("micDeviceIndex", "systemDeviceIndex")]
             self.send_json(start_audio_monitor(*(int(value) if value not in (None, "") else None for value in indices)))
@@ -1154,6 +979,7 @@ class Handler(BaseHTTPRequestHandler):
                     int(system_index) if system_index not in (None, "") else None,
                     str(body.get("outputRoot") or ""),
                     str(body.get("micDeviceId") or ""),
+                    record_only=body.get("recordOnly") is True,
                 )
             )
             return
@@ -1193,14 +1019,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/gpu/setup":
             self.send_json(setup_gpu_runtime())
             return
-        if self.path == "/api/update/download":
-            self.send_json(download_update())
-            return
-        if self.path == "/api/update/install":
-            self.send_json(install_update())
-            return
         if self.path == "/api/shutdown":
-            self.send_json(shutdown_app())
+            self.send_json(shutdown_app(idle_only=body.get("idleOnly") is True))
             return
         self.send_response(404)
         self.end_headers()
@@ -1239,9 +1059,6 @@ def main() -> int:
                             pass
                 shutdown_app()
             threading.Thread(target=watch_parent, daemon=True).start()
-        open_browser_default = "1" if IS_FROZEN else "0"
-        if os.environ.get("LOCAL_MEETING_NOTES_OPEN_BROWSER", open_browser_default) == "1":
-            threading.Timer(0.5, lambda: webbrowser.open(url)).start()
         server.serve_forever()
         server.server_close()
     except Exception as exc:  # noqa: BLE001

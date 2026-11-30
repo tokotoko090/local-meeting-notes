@@ -1,103 +1,44 @@
-# リリース手順
+# 開発と正式リリース
 
-## Windows v1以降の単独公開
+## Dev のビルドと導入
 
-v1.0.0はWindows 10 / 11 x64向けです。既存のv0.3.0タグ・ドラフトは変更しません。以下の各コマンドに `--platforms windows` を指定すると、Windows成果物と検証証跡のみを要求します。指定しない場合は従来どおり両OSが必須です。
+Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac は Python 3.13、Xcode 26 以降、FFmpeg が必要です。Mac の初回セットアップは `bash scripts/setup-mac.sh` です。作業中の Dev を閉じ、`npm run install:dev` を実行します。Windows では `npm.cmd run install:dev` でも実行できます。
 
-```powershell
-python scripts/release.py assemble --platforms windows --manifest-dir release --artifact-dir release --output release/release-manifest.json
-python scripts/release.py check --platforms windows --manifest-dir release --artifact-dir release --bundle release/release-manifest.json
-python scripts/release.py draft --platforms windows --manifest-dir release --artifact-dir release --bundle release/release-manifest.json
-python scripts/release.py publish --platforms windows --manifest-dir release --artifact-dir release --bundle release/release-manifest.json --windows-validation release/windows-validation.json
-```
+| | Windows | macOS |
+| --- | --- | --- |
+| Stable アプリ | `%LOCALAPPDATA%\LocalMeetingNotes` または登録済みのパス | `/Applications/Local Meeting Notes.app` |
+| Dev アプリ | `%LOCALAPPDATA%\LocalMeetingNotesDevApp` | `~/Applications/Local Meeting Notes (Dev).app` |
+| Dev 設定・録音・ログ | `%LOCALAPPDATA%\LocalMeetingNotesDev` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
+| Stable 設定・ログ | `%LOCALAPPDATA%\LocalMeetingNotes` | `~/Library/Application Support/Local Meeting Notes` |
 
-タグは成果物を生成したソースSHAに固定します。publishはmasterのソース、実機検証証跡、ドラフトから再取得した成果物のSHA-256を確認します。Windows workflowはタグ・ブランチ・PR・手動実行で候補を生成しますが、正式公開は行いません。
+両版はそれぞれ OS が割り当てるループバックポートを使います。同じ版を開き直すと既存ウィンドウに戻ります。モデルは Windows では Hugging Face の既存キャッシュ、Mac では従来の Stable モデル用キャッシュを共有します。Dev ではバックグラウンドの更新確認は無効です。
 
-Releaseにはインストーラー、windows-manifest.json、release-manifest.jsonを含めます。アプリ内更新はGitHubのasset digestとサイズを使い、ダウンロード後と実行直前に検証します。GitHubがdigestを返さない成果物は実行しません。v0.2.9の旧更新機能は新しいexe名も検出しますが、ハッシュ検証はv1.0.0からです。
+旧版の録音と設定を引き継ぐ場合は、録音・処理が完了してから旧アプリを閉じます。Dev の初回起動前に `python scripts/migrate-dev-data.py` を実行してください。標準および設定済みの保存先にある録音フォルダをコピーし、ファイルごとに SHA-256 で照合します。Windows で導入済みの CUDA ランタイムも Dev 側へコピーします。Dev の保存先はコピー側の `output` です。元の設定は `migration-original-settings.json` でも確認できます。Dev の設定フォルダが既にある場合は処理を停止します。
 
-新規導入、旧版からの上書き、CPU/CUDA、録音停止、設定・録音保持を確認してください。`python scripts/verify_windows_package.py --exe <導入先>/LocalMeetingNotes.exe` は開発用PATHを外して起動・UI・設定保存・再起動・FFmpeg変換を検証します。これは別PC検証の代替証明ではありません。別PC未検証で公開する場合は、その範囲をRelease notesに明記します。
+## OS ごとの公開
 
-## Windows の ffmpeg と修正候補
+- Windows のタグは `vX.Y.Z`、インストーラーは `LocalMeetingNotesSetup-X.Y.Z.exe`。GitHub の Latest に指定し、v1.0.0 の更新経路を維持します。
+- macOS のタグは `macos-vX.Y.Z`、配布物は `LocalMeetingNotes-macos-arm64-X.Y.Z.dmg` と同名の ZIP。GitHub の Latest は Windows に維持します。
+- `package.json` では Windows の `version` と Mac の `macVersion` を個別に更新します。Windows のバージョンを変更したら `package-lock.json` も更新します。
+- CI は OS ごとに独立したジョブでテストとビルドを行います。Windows の公開可否は Windows の検証で判断します。
 
-`scripts/build-windows.ps1` は `scripts/prepare_windows_ffmpeg.py` で gyan.dev の ZIP と公開 SHA-256 を取得し、ハッシュ・ZIP パス・単体 EXE の実行と WAV 変換を検証します。Chocolatey の `Get-Command ffmpeg.exe` は実体ではなく shim を返すため、コピーして配布しないでください。実体は NSIS がインストール先の `vendor/ffmpeg.exe` に配置します。PyInstaller の展開先に ffmpeg を同梱しません。
+1. 対象のコミットから Windows は `npm run build:windows`、Mac は `npm run build:mac` でビルドします。
+2. 新規導入、Dev と Stable の共存、録音、文字起こし、設定・音声の保持、更新を実機で検証します。Windows は v1.0.0 からの上書きと終了時の自動更新も検証します。SHA-256、ビルド元コミット、同梱ライセンスの確認結果を記録します。
+3. 公開リポジトリの `master` が検証したコミットと一致することを確認します。該当コミットを指定して GitHub Release のドラフトを作り、検証した配布物と `SHA256SUMS.txt` を添付します。
+4. ドラフトを再ダウンロードし、GitHub が表示するサイズ・SHA-256 と手元のハッシュが一致してから公開します。公開後もダウンロードと当該 OS の更新経路を確認します。公開済みのタグや配布物を修正する場合は新しいバージョンを作ります。
 
-CI は検証済みダウンロード必須です。ローカルのみ、ネットワーク障害時に既存 `vendor/ffmpeg.exe` を隔離ディレクトリで同じ変換テストに通した場合に再利用できます。チェックサム不一致や変換失敗ではキャッシュにフォールバックしません。
+検証用ファイル、音声、設定、キャッシュはローカルに保管します。配布物と日本語のリリースノートだけを公開します。
 
-既存の v0.3.0 タグは `3eac0985e40c40ffd7ad1fa392235794d43dc907` の候補を指しています。今回の Windows 修正候補は同じ `LocalMeetingNotesSetup-0.3.0.exe` という名前でも別の成果物です。保存先と `windows-manifest.json` の source commit / SHA-256 で区別し、既存タグや共通ドラフトの成果物を移動・差し替えしないでください。Mac も新しい候補コミットから再ビルド・実機検証してから、次の共通候補を決めます。
+## 開発環境のない Windows での検証
 
-Windows の検証ではインストーラーから導入した EXE を使用し、専用 `LOCAL_MEETING_NOTES_DATA_ROOT` と保存フォルダで録音・停止・CPU/CUDA・プロンプト編集とコピー・再起動を確認します。v0.2.9 はポートが 8765 固定で、データ分離には `LOCALAPPDATA` を使用します。上書きインストール前後で既存設定と録音のハッシュを比較してください。音声、文字起こし、個人設定、ローカル検証ログをコミット・アップロードしないでください。
+利用者の PC に Python、Node.js、FFmpeg を入れる必要はありません。配布版には Python と Electron の実行環境、文字起こしエンジン、WAV 用に構成した FFmpeg が含まれます。音声認識用モデルは初回にアプリから取得します。Dev と Stable が使うキャッシュはアプリのインストール先と別にあります。
 
-回帰確認: `python -m unittest discover -s tests -v`、`npm.cmd run build`、`npm.cmd run build:windows`。UI は `python scripts/ui-fixture-server.py` を起動後、Electron で `scripts/verify-ui.cjs` と `scripts/verify-prompt-ui.cjs` を順に実行します。同じ fixture を共有するため同時実行しないでください。これはテスト用 Chromium であり、Windows 配布形式は従来の EXE + ブラウザです。
+Windows 用 FFmpeg は `scripts/build-windows-ffmpeg.sh` で公式ソースをクロスビルドします。Windows のビルドは `vendor/ffmpeg-windows-x64` を使い、空の場合は GitHub CLI で対象の Actions 成果物を取得します。ビルドはバイナリとソースの SHA-256、設定、WAV 変換を検証します。Windows の Release に `ffmpeg-9.1-windows-source.zip` を添付します。ZIP には、対応する未改変ソース、ライセンス、ビルドスクリプト、照合用ハッシュを含めます。
 
-公開 Release は GitHub Actions から自動作成しません。Windows workflow は `master`・`codex/**` への push / `master` 向け pull request と手動実行で候補をビルドし、インストーラーと SHA-256 付きマニフェストを Actions artifact に保存するだけです。
+Windows Sandbox が使える場合は、ネットワークと作業用フォルダを割り当ててインストールから確認します。使えない場合は GitHub Actions の Windows ジョブを使います。`scripts/verify-windows-clean.py --stable <候補> --dev <Dev> --legacy <v1.0.0>` は、既存の開発ツールを PATH から外し、空のモデルキャッシュと一時プロファイルで実行します。両版のインストール、旧版からの上書き、FFmpeg、モデル初回取得、キャッシュ共有、`HF_HUB_OFFLINE=1` での CPU 文字起こし、設定と録音の保持、プロンプト生成を確認します。自動更新ワーカーの回帰テストは `node --test tests/updater.test.cjs`、配布候補の終了時更新と音声入出力、CUDA は実機で確認します。ホストの開発ツール、既存モデル、録音を削除して環境を用意しないでください。
 
-## 1. 同じソースから両 OS をビルドする
+## Mac の署名と公証
 
-### Windows の音量メーターと turbo
+配布用ビルドには Apple Developer Program、Developer ID Application 証明書、`notarytool` のキーチェーンプロファイルが必要です。`LMN_MAC_SIGN_IDENTITY` と `LMN_MAC_NOTARY_PROFILE` は署名端末の環境変数で指定します。CI はアドホック署名でビルドします。正式公開の前に、署名・公証済みのビルドで録音権限、文字起こし、両版の共存、署名済み ZIP による更新を実機確認します。
 
-Windows の新規設定は `large-v3-turbo` / `auto` です。保存済みのモデルと処理デバイスは引き継ぎます。Windows は faster-whisper 1.2.1 以上を使い、CUDA は FP16、CPU は INT8、CUDA 失敗時には通知して CPU へ切り替えます。Mac の MLX / GPU / FP16 専用経路は維持します。
-
-モデルはインストーラーに含めません。初回利用時に取得し、以後は Hugging Face のローカルキャッシュを優先します。同一ジョブのマイク・PC 音声はモデルを共有し、ジョブ終了時に解放します。キャッシュ利用の検証は取得済みモデルと `HF_HUB_OFFLINE=1` で実行できます。取得失敗では録音を保持し、再実行できるエラーを表示します。
-
-Windows 実機では入力テスト中に WAV や会議フォルダが作成されないこと、マイク・PC 音声のメーター、入力テストから録音への切り替え、無音状態での停止、デバイス変更・画面切り替え・終了時の後片付けを確認します。メーターは録音と同じ PCM を計測し、音量イベントを通常ログへ蓄積しません。Mac ではメーターと監視 API 呼び出しがないことも回帰テストで確認します。
-
-速度・認識精度の比較は今回の依頼から除外されました。GPU / CPU の動作確認を性能比較や Mac と同等の速度・精度の証明として扱わないでください。
-
-候補 commit の完全な SHA を控えます。Windows artifact から `LocalMeetingNotesSetup-<version>.exe` と `windows-manifest.json` を取得します。
-
-Apple Silicon Mac で同じ commit を checkout し、次を実行します。
-
-```bash
-npm ci
-bash scripts/setup-mac.sh
-python3 scripts/release_mac.py --source-commit <40桁の候補SHA>
-```
-
-`release/` に `LocalMeetingNotes-<version>-macOS-arm64.zip` と `macos-manifest.json` ができます。zip は macOS の属性を保つため `ditto` で作成されます。
-
-4ファイルを同じ作業ディレクトリへ置き、結合マニフェストを作ります。
-
-```bash
-python3 scripts/release.py assemble \
-  --manifest-dir ./candidate --artifact-dir ./candidate \
-  --output ./candidate/release-manifest.json
-```
-
-異なるバージョン、異なる source commit、想定外のファイル名、壊れたハッシュ、Windows exe または Mac zip の欠落は拒否されます。
-
-## 2. 実機確認と draft 作成
-
-ドラフトは検証前に作成して配布できます。正式公開前にWindows と Mac それぞれで、起動、録音、停止、文字起こし、プロンプト設定・個別編集・コピー、保存して終了を実機で確認します。合格後だけ、次の厳密な JSON を各検証ファイルへ保存します（platform だけを OS ごとに変えます）。
-
-```json
-{"status":"passed","platform":"windows-x64","version":"0.3.0","source_commit":"<40桁の候補SHA>"}
-```
-
-Windows は 0.2.9 が入った利用者環境でも上書き更新を確認します。先に保存先、モデル、処理デバイス、共通プロンプトなどの設定値を控え、0.3.0 をインストール後も設定と既存録音が残ることを確認します。アンインストールしてから試す方法では更新確認になりません。
-
-候補 commit に `v<version>` タグを付けて push し、チェックと draft 作成を行います。master への反映は publish 時に検査します。
-
-```bash
-git tag v0.3.0 <候補SHA>
-git push origin v0.3.0
-python3 scripts/release.py check --manifest-dir ./candidate --artifact-dir ./candidate --bundle ./candidate/release-manifest.json
-python3 scripts/release.py draft --manifest-dir ./candidate --artifact-dir ./candidate --bundle ./candidate/release-manifest.json
-```
-
-同名 Release が既に存在する場合、script は上書きしません。GitHub 上の draft で版、2つの成果物、結合マニフェスト、説明を目視確認します。
-
-## 3. 明示的に公開する
-
-公開する操作は次の `publish` だけです。両 OS の検証証跡、タグ、master、全 SHA-256 を再確認し、既存の公開 Release や存在しない draft は拒否します。
-
-```bash
-python3 scripts/release.py publish \
-  --manifest-dir ./candidate --artifact-dir ./candidate \
-  --bundle ./candidate/release-manifest.json \
-  --windows-validation ./candidate/windows-validation.json \
-  --mac-validation ./candidate/mac-validation.json
-```
-
-公開後は GitHub Releases の latest から Windows exe を実際にダウンロードし、ファイル名と SHA-256 がマニフェストに一致することを確認します。アプリの「設定 → アップデート」でも latest の版を検出し、exe のダウンロードと起動まで確認します。
-
-Mac 版は Developer ID 署名・notarization 済みではなく ad-hoc 署名です。配布先では Gatekeeper の警告が出る場合があり、自動更新にも対応していません。この制約を Release notes に明記します。
+配布前に Mac ビルドに含まれる PyAV、FFmpeg、依存ライブラリの構成を調べ、ライセンスと対応ソースの配布条件を確認してください。
