@@ -59,7 +59,14 @@ jobs:
             codesign --verify --strict --deep "$app"
             /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
           done
-          for dmg in release/*.dmg; do hdiutil verify "$dmg"; done
+          mount_dir="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir"' EXIT
+          for dmg in release/*.dmg; do
+            hdiutil verify "$dmg"
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg"
+            test -d "$mount_dir/Local Meeting Notes.app"
+            hdiutil detach "$mount_dir"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64-ci

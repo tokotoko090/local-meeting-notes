@@ -61,7 +61,7 @@ const canUpdate = Boolean(identity && notary);
         fs.rmSync(stem + '.zip');
         zip();
       }
-      execFileSync('/usr/bin/hdiutil', ['create', '-ov', '-format', 'UDZO', '-volname', channel.name, '-srcfolder', appPath, stem + '.dmg'], { stdio: 'inherit' });
+      execFileSync('/usr/bin/hdiutil', ['create', '-ov', '-format', 'UDZO', '-volname', channel.name, '-srcfolder', outputPath, stem + '.dmg'], { stdio: 'inherit' });
       if (canUpdate) {
         execFileSync('/usr/bin/codesign', ['--force', '--timestamp', '--sign', identity, stem + '.dmg'], { stdio: 'inherit' });
         execFileSync('/usr/bin/xcrun', ['notarytool', 'submit', stem + '.dmg', '--keychain-profile', notary, '--wait'], { stdio: 'inherit' });

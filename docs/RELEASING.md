@@ -13,7 +13,7 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 
 両版はそれぞれ OS が割り当てるループバックポートを使います。同じ版を開き直すと既存ウィンドウに戻ります。モデルは Windows では Hugging Face の既存キャッシュ、Mac では従来の Stable モデル用キャッシュを共有します。Dev ではバックグラウンドの更新確認は無効です。
 
-旧版の録音と設定を引き継ぐ場合は、録音・処理が完了してから旧アプリを閉じます。Dev の初回起動前に `python scripts/migrate-dev-data.py` を実行してください。標準および設定済みの保存先にある録音フォルダをコピーし、ファイルごとに SHA-256 で照合します。Dev の保存先はコピー側の `output` です。元の設定は `migration-original-settings.json` でも確認できます。Dev の設定フォルダが既にある場合は処理を停止します。
+旧版の録音と設定を引き継ぐ場合は、録音・処理が完了してから旧アプリを閉じます。Dev の初回起動前に `python scripts/migrate-dev-data.py` を実行してください。標準および設定済みの保存先にある録音フォルダをコピーし、ファイルごとに SHA-256 で照合します。Windows で導入済みの CUDA ランタイムも Dev 側へコピーします。Dev の保存先はコピー側の `output` です。元の設定は `migration-original-settings.json` でも確認できます。Dev の設定フォルダが既にある場合は処理を停止します。
 
 ## OS ごとの公開
 

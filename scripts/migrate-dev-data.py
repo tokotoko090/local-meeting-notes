@@ -73,6 +73,9 @@ def migrate(source: Path, target: Path) -> tuple[int, int]:
                 count += 1
         if settings_file.read_bytes() != original:
             raise ValueError("Settings changed during migration.")
+        runtime = source / "gpu-runtime"
+        if sys.platform == "win32" and runtime.is_dir():
+            checked_copy(runtime, working / "gpu-runtime")
         (working / "migration-original-settings.json").write_bytes(original)
         settings["output_root"] = str(target / "output")
         (working / "settings.json").write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
