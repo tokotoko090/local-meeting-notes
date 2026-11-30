@@ -95,4 +95,5 @@
 - Stable の更新は `electron/updater.cjs` で GitHub の正式リリースを選び、取得時と適用前にサイズ・SHA-256 を照合する。Electron の終了処理では録音・文字起こし・編集状態を確認し、バックエンドの idle-only 終了と組み合わせる。Windows の更新ワーカーはアプリファイルだけを退避し失敗時に戻す。Mac では配布用署名・公証を有効にしたビルドで更新を設定し、署名の要件を照合してから入れ替える。
 - Windows の音声変換は miniaudio を使い、faster-whisper に PCM を渡す。Windows の PyInstaller パッケージには PyAV と Gyan 版 FFmpeg を入れない。faster-whisper 1.2.1 の任意デコーダ import をビルド時のコピーに対して変更する。依存の更新時は安定版の配布物を clean な Python 環境で再構築し、同梱ライセンスと実機での文字起こしを確認する。
 - Windows の検証には `python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe` を使う。配布候補はインストールから確認する。NSIS の `/D=<インストール先>` は実際のコマンドラインの末尾に置く。PowerShell から NSIS に渡す引数は一つの配列にまとめる。
+- Windows PowerShell に直接 `DETACHED_PROCESS` を指定すると、終了コード 0 でもコマンドが実行されない場合がある。更新では通常起動した PowerShell の `Start-Process` を使い、ワーカーが PID を記録してから Electron を終了する。保守端末の PowerShell モジュールパスを引き継いでも動くよう、SHA-256 は .NET で計算する。`node --test tests/updater.test.cjs` でワーカーとロールバックを実行できる。
 - GitHub の Pull Request、コミット説明、リリースノート、作業報告は原則日本語で書く。実録音・設定・モデル・個別の検証ログは Git や CI のアップロード対象に含めない。

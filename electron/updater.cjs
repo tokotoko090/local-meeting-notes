@@ -4,7 +4,9 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
+const { promisify } = require('node:util');
 
 const repository = 'tokotoko090/local-meeting-notes';
 const repoURL = `https://github.com/${repository}`;
@@ -164,23 +166,36 @@ function updater({ version, directory, platform = process.platform, request = fe
   return { snapshot, setEnabled, load, run, prepared: () => ready };
 }
 
-function detach(executable, args, directory, windowsHide = false) {
+function detach(executable, args, directory) {
   return new Promise((resolve, reject) => {
-    const worker = spawn(executable, args, { cwd: directory, windowsHide, detached: true, stdio: 'ignore' });
+    const worker = spawn(executable, args, { cwd: directory, detached: true, stdio: 'ignore' });
     worker.once('error', reject);
     worker.once('spawn', () => { worker.unref(); resolve(); });
   });
 }
 
-function launchWindowsUpdate(update, { backendPid, installDir, directory, resources }) {
+async function launchWindowsUpdate(update, { backendPid, installDir, directory, resources }) {
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
   const helper = path.join(directory, 'apply-update.ps1');
-  const script = path.join(resources, 'apply-update.ps1');
+  const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
+  const encode = command => Buffer.from(command, 'utf16le').toString('base64');
   // Copy the worker away from the installation it will replace.
-  const command = `Copy-Item -LiteralPath ${quote(script)} -Destination ${quote(helper)} -ErrorAction Stop; & ${quote(helper)} ${quote(update.file)} ${quote(update.asset.digest.slice(7))} ${update.asset.size} ${quote(installDir)} ${process.pid} ${backendPid}`;
-  return detach(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], directory, true);
+  await fs.copyFile(path.join(resources, 'apply-update.ps1'), helper);
+  const options = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand'];
+  const run = `& ${quote(helper)} ${quote(update.file)} ${quote(update.asset.digest.slice(7))} ${update.asset.size} ${quote(installDir)} ${process.pid} ${backendPid}`;
+  // Windows PowerShell can exit without running its command when launched
+  // with DETACHED_PROCESS. Bootstrap it normally and let Start-Process detach.
+  const bootstrap = `Start-Process -FilePath ${quote(powershell)} -ArgumentList ${quote([...options, encode(run)].join(' '))} ` +
+    `-WorkingDirectory ${quote(directory)} -WindowStyle Hidden -ErrorAction Stop ` +
+    `-RedirectStandardError ${quote(path.join(directory, 'update-worker.log'))}`;
+  await promisify(execFile)(powershell, [...options, encode(bootstrap)], { cwd: directory, windowsHide: true, timeout: 8000 });
+  const deadline = Date.now() + 10000;
+  const marker = path.join(directory, 'applying');
+  while (Date.now() < deadline) {
+    if (/^\d+$/.test((await fs.readFile(marker, 'utf8')).trim())) return;
+    await delay(100);
+  }
+  throw new Error('The update worker did not acknowledge startup. See update-worker.log.');
 }
 
 async function launchMacUpdate(update, { backendPid, bundle, directory, resources }) {

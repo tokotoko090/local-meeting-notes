@@ -1,6 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -60,4 +63,39 @@ test('checks, downloads and verifies on startup, rejecting tampered and untruste
   await restarted.load();
   assert.equal((await restarted.run('check', true)).stage, 'idle');
   assert.equal((await restarted.run('check')).stage, 'available');
+});
+
+test('Windows update worker survives parent exit and restores a failed installation', {
+  skip: process.platform !== 'win32',
+}, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lmn-worker-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const installDir = path.join(root, '日本語 アプリ');
+  const resources = path.join(installDir, 'resources');
+  const directory = path.join(root, '更新');
+  const deployed = path.join(installDir, 'LocalMeetingNotes.exe');
+  const marker = path.join(directory, 'applying');
+  await fs.mkdir(resources, { recursive: true });
+  await fs.mkdir(directory);
+  await fs.writeFile(deployed, 'previous executable');
+  await fs.writeFile(path.join(resources, 'update-files.txt'), 'resources\nLocalMeetingNotes.exe\n');
+  await fs.copyFile(path.join(__dirname, '../installer/apply-update.ps1'), path.join(resources, 'apply-update.ps1'));
+  await fs.writeFile(marker, 'queued');
+  const file = path.join(process.env.SystemRoot, 'System32/whoami.exe');
+  const bytes = await fs.readFile(file);
+  const asset = { size: bytes.length, digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') };
+  const helper = require.resolve('../electron/updater.cjs');
+  const args = [{ file, asset }, { backendPid: 2147000000, installDir, directory, resources }];
+  const bootstrap = `require(${JSON.stringify(helper)}).launchWindowsUpdate(...${JSON.stringify(args)})` +
+    '.catch(error => { console.error(error.message); process.exitCode = 1; });';
+  await promisify(execFile)(process.execPath, ['-e', bootstrap], { timeout: 20000, windowsHide: true });
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    if (!(await fs.stat(marker).catch(() => null))) break;
+    await delay(100);
+  }
+  await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+  assert.match(await fs.readFile(path.join(directory, 'update-error.txt'), 'utf8'), /Installer failed with exit code/);
+  assert.equal(await fs.readFile(deployed, 'utf8'), 'previous executable');
+  assert.equal(await fs.readFile(path.join(resources, 'update-files.txt'), 'utf8'), 'resources\nLocalMeetingNotes.exe\n');
 });

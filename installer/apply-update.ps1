@@ -13,17 +13,26 @@ $backup = $null
 $names = @()
 $moved = @()
 $installStarted = $false
+if (-not (Test-Path -LiteralPath $state)) { exit 1 }
 try {
   Set-Content -LiteralPath $state -Value $PID -Encoding ASCII
   foreach ($processId in @($DesktopPid, $BackendPid)) {
     $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
     if ($process -and -not $process.WaitForExit(45000)) { throw 'Application did not exit.' }
   }
-  if ((Get-Item -LiteralPath $Installer).Length -ne $Length -or
-      (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash -ne $Digest) {
-    throw 'Installer integrity check failed.'
+  $stream = [IO.File]::OpenRead($Installer)
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try {
+    $actual = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+    if ($stream.Length -ne $Length -or $actual -ne $Digest) {
+      throw 'Installer integrity check failed.'
+    }
+  } finally {
+    $sha256.Dispose()
+    $stream.Dispose()
   }
   $exe = Join-Path $InstallDir 'LocalMeetingNotes.exe'
+  Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
   $signature = Get-AuthenticodeSignature -LiteralPath $exe
   if ($signature.Status -eq 'Valid') {
     $incoming = Get-AuthenticodeSignature -LiteralPath $Installer
