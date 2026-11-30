@@ -38,6 +38,7 @@ datas += collect_dynamic_libs("ctranslate2")
 datas += collect_dynamic_libs("onnxruntime")
 
 hiddenimports = [
+    "_cffi_backend",
     "_miniaudio",
     "ctranslate2",
     "faster_whisper",
@@ -94,7 +95,7 @@ owners = packages_distributions()
 modules = {name.split(".")[0] for name, _, _ in a.pure}
 modules |= {Path(name).parts[0] for name, _, _ in a.binaries}
 package_names = {owner for module in modules for owner in owners.get(module, [])}
-package_names |= {"pyinstaller", "pyaudiowpatch", "faster-whisper", "miniaudio"}
+package_names |= {"cffi", "pyinstaller", "pyaudiowpatch", "faster-whisper", "miniaudio"}
 inventory = []
 for name in sorted(package_names):
     package = distribution(name)

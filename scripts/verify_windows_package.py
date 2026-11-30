@@ -20,6 +20,10 @@ def main() -> int:
     args = parser.parse_args()
     exe = args.exe.resolve()
     assert exe.is_file(), exe
+    internal = exe.parent / "_internal"
+    for module in ("_miniaudio", "_cffi_backend"):
+        assert any(internal.glob(f"{module}*.pyd")), f"Missing packaged audio module: {module}"
+    assert not (internal / "av.libs").exists()
     with tempfile.TemporaryDirectory(prefix="lmn-package-") as directory:
         root = Path(directory).resolve()
         data = root / "日本語 設定"
