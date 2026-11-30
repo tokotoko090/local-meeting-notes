@@ -53,7 +53,9 @@ async function check(name, fn) {
 }
 async function layoutReport() {
   return js(() => {
-    const controls = [...document.querySelectorAll('button,input,select,[role=tab]')].filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
+    const controls = [...document.querySelectorAll('button,input,select,[role=tab]')]
+      .filter(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+      .map(e => e.matches('input[type=checkbox]') ? e.labels?.[0] || e : e);
     const describe = e => ({ text: (e.getAttribute('aria-label') || e.textContent || e.id).trim().slice(0, 75), width: Math.round(e.getBoundingClientRect().width), height: Math.round(e.getBoundingClientRect().height) });
     const decorativeText = ['会話を、次のアクションへ', '会議の記録を、シンプルに', 'YOUR LOCAL WORKSPACE', 'PREFERENCES', 'READY TO USE', 'GETTING READY', 'TRANSCRIBING'].filter(text => document.body.innerText.includes(text));
     const out = controls.filter(e => { const r = e.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; });
@@ -174,6 +176,29 @@ app.whenReady().then(async () => {
     assert(/CUDA/.test(text), 'CUDA setup retained'); assert(!/アップデート/.test(text), 'No updater controls');
     assert(await js(() => !!document.querySelector('#transcribe-device,#model-device')), 'Windows device selection retained');
     await capture('windows-settings');
+  });
+  await check('dev-model-setup-and-record-only', async () => {
+    await scenario('windows', 860, 640, 'dark', { desktop: 'windows', edition: 'dev' });
+    await until(() => document.querySelector('.model-status')?.textContent.includes('1.7 GB'));
+    assert(await js(() => {
+      const box = document.querySelector('.record-only input').getBoundingClientRect();
+      const action = document.querySelector('.main-action').getBoundingClientRect();
+      return box.width < 24 && box.height < 24 && action.bottom <= innerHeight;
+    }), 'Checkbox is compact and the primary action fits in the minimum window');
+    await capture('dev-record');
+    await button('ダウンロード');
+    await until(() => document.querySelector('.model-setup progress')?.value === 800000000);
+    await capture('dev-model-download');
+    await js(() => document.querySelector('.record-only input').click());
+    assert.equal(await js(() => !!document.querySelector('#model, .model-setup')), false);
+    await button('保存済み音声');
+    await until(() => !!document.querySelector('#model') && !document.querySelector('.record-only'));
+    await capture('dev-existing');
+    await button('新しく録音');
+    await button('録音を開始');
+    await until(() => document.body.innerText.includes('録音を停止して保存'));
+    const fixture = await (await fetch(`${origin}/__fixture/state`)).json();
+    assert.equal(fixture.calls.find(call => call.path === '/api/recording/start').body.recordOnly, true);
   });
   await check('windows-meter-and-turbo', async () => {
     await scenario('windows');

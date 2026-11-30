@@ -40,7 +40,7 @@ if sys.platform == "darwin":
     WORK_ROOT = Path.home() / "Library" / "Application Support" / "Local Meeting Notes"
 WORK_ROOT = Path(os.environ.get("LOCAL_MEETING_NOTES_DATA_ROOT", str(WORK_ROOT)))
 PYTHON = sys.executable
-SERVER_VERSION = os.environ.get("LOCAL_MEETING_NOTES_VERSION", "1.2.0")
+SERVER_VERSION = os.environ.get("LOCAL_MEETING_NOTES_VERSION", "1.2.0" if sys.platform == "darwin" else "1.2.1")
 DEV_EDITION = os.environ.get("LOCAL_MEETING_NOTES_EDITION") == "dev"
 WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 APP_NAME = "Local Meeting Notes"

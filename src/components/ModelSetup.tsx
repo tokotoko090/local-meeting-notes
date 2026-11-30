@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CheckCircle2, Download } from "lucide-react";
 import { apiCall } from "../useMeetingApp";
 
 type Setup = {
@@ -20,6 +21,7 @@ export function ModelSetup({ model }: { model: string }) {
   const [retry, setRetry] = useState(0);
   const [requesting, setRequesting] = useState(false);
   const [commandError, setCommandError] = useState("");
+  const [connectionError, setConnectionError] = useState("");
   useEffect(() => {
     let timer: number;
     let canceled = false;
@@ -27,7 +29,7 @@ export function ModelSetup({ model }: { model: string }) {
       const result: Setup = await apiCall(`/api/model-setup?model=${encodeURIComponent(model)}`);
       if (canceled) return;
       if (result.ok) setStatus(result);
-      else setCommandError(result.error || "モデルの状態を確認できません。");
+      setConnectionError(result.ok ? "" : "モデルの準備状況を取得できません。再確認しています。");
       if (result.state !== "ready") timer = window.setTimeout(refresh, result.state === "downloading" ? 500 : 2000);
     }
     if (model) void refresh();
@@ -46,15 +48,21 @@ export function ModelSetup({ model }: { model: string }) {
 
   const busy = requesting || active?.state === "checking" || active?.state === "downloading";
   const progress = active?.received ?? 0;
+  const total = active?.total ?? 0;
+  const ready = active?.state === "ready";
+  const failed = active?.state === "error";
+  const showProgress = active?.state === "downloading" && total > 0;
   return <div className="model-setup">
-    <p className="field-hint" role="status">
-      {!active ? "モデルの準備状況を確認しています。" : active.state === "ready" ? "取得済みです。オフラインで文字起こしできます。" :
-        active.state === "checking" ? "ダウンロードの準備中です。" :
-        active.state === "downloading" && active.total ? `ダウンロード中（${size(progress)} / ${size(active.total)}）` :
-        `初回の取得には約 ${size(active.required)} の空き容量が必要です。`}
-    </p>
-    {active?.state === "downloading" && active.total && <progress aria-label="モデルのダウンロード進捗" value={progress} max={active.total} />}
-    {active && active.state !== "ready" && <button disabled={busy} onClick={() => void prepare()}>モデルを準備</button>}
-    {(commandError || active?.error) && <p className="field-hint" role="alert">{commandError || active?.error}</p>}
+    <div className="model-setup-row">
+      <p className="model-status" role="status">
+        {ready && <CheckCircle2 size={15} aria-hidden="true" />}
+        <span>{connectionError || (!active ? "モデルの準備状況を確認中…" : ready ? "準備完了 · オフラインで使用可能" :
+          showProgress ? `取得中 · ${size(progress)} / ${size(total)}` : busy ? "ダウンロードを準備中…" :
+          failed ? "モデルの取得に失敗しました" : `初回ダウンロード · 空き容量 約 ${size(active.required)}`)}</span>
+      </p>
+      {active && !ready && !busy && <button disabled={!!connectionError} onClick={() => void prepare()}><Download size={15} />{failed ? "再試行" : "ダウンロード"}</button>}
+    </div>
+    {showProgress && <progress aria-label="モデルのダウンロード進捗" value={progress} max={total} />}
+    {(commandError || active?.error) && <p className="field-hint model-setup-error" role="alert">{commandError || active?.error}</p>}
   </div>;
 }

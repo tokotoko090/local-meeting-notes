@@ -49,6 +49,7 @@ class Fixtures:
             self.levels_stale = False
             self.monitor_error = None
             self.model = "small" if scenario == "windows_saved" else None
+            self.model_status = "missing"
             self.transcribe_device = "cpu" if scenario == "windows_saved" else None
             self.fail_settings = scenario == 'settings_error'
             self.fail_read = scenario == 'prompt_read_error'
@@ -136,7 +137,10 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(12)
         windows = state.scenario.startswith('windows')
         if parsed.path == '/api/capabilities':
-            return self.reply({'ok': True, 'platform': 'win32' if windows else 'darwin', 'audio_monitor': windows, 'cuda_setup': windows, 'transcribe_devices': ['cpu', 'auto', 'cuda'] if windows else ['mlx'], 'models': [{'id': name, 'label': f'{name} — {label}'} for name, label in MODELS], 'default_model': 'large-v3-turbo', 'default_transcribe_device': 'auto' if windows else 'mlx', 'permissions': {'microphone': 'granted', 'system_audio': 'granted'}})
+            return self.reply({'ok': True, 'platform': 'win32' if windows else 'darwin', 'audio_monitor': windows, 'cuda_setup': windows, 'model_setup': windows, 'transcribe_devices': ['cpu', 'auto', 'cuda'] if windows else ['mlx'], 'models': [{'id': name, 'label': f'{name} — {label}'} for name, label in MODELS], 'default_model': 'large-v3-turbo', 'default_transcribe_device': 'auto' if windows else 'mlx', 'permissions': {'microphone': 'granted', 'system_audio': 'granted'}})
+        if parsed.path == '/api/model-setup':
+            return self.reply({'ok': True, 'model': query['model'][0], 'state': state.model_status, 'required': 1700000000,
+                               'received': 800000000, 'total': 1700000000})
         if parsed.path == '/api/devices':
             devices = [] if state.scenario == 'empty' else [{'id': 'demo-mic', 'index': 0, 'name': '検証用の非常に長い名前のUSBオーディオインターフェース・会議室マイク入力チャンネル' if state.scenario == 'long' else 'MacBook Airのマイク', 'channels': 1, 'sample_rate': 48000, 'is_input': True, 'is_loopback': False, 'is_default': True, 'kind': 'mic'}, {'id': 'demo-system', 'index': 1, 'name': 'スピーカー (Loopback)' if windows else 'Macのシステム音声', 'channels': 2, 'sample_rate': 48000, 'is_input': False, 'is_loopback': True, 'kind': 'system'}]
             return self.reply({'ok': True, 'devices': devices})
@@ -191,11 +195,15 @@ class Handler(BaseHTTPRequestHandler):
                         state.delay_save_ms = max(0, min(3000, int(body['delay_save_ms'])))
                     if 'prompt_text' in body:
                         state.prompt_text = str(body['prompt_text'])
+                    if 'model_status' in body:
+                        state.model_status = body['model_status']
                 elif self.path == '/__fixture/scenario':
                     state.reset(body.get('scenario', 'idle'))
                 elif self.path == '/api/audio-monitor/start':
                     state.monitor_error = None
                     state.monitoring = True
+                elif self.path == '/api/model-setup':
+                    state.model_status = 'downloading'
                 elif self.path == '/api/audio-monitor/stop':
                     state.monitor_error = None
                     state.monitoring = False
