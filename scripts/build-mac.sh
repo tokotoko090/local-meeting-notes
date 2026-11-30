@@ -6,10 +6,8 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
 fi
 # This deliberately honors Xcode's license gate. Agreement is a user action.
 xcrun --find swiftc >/dev/null
-edition_args=()
 helper_plist="$PWD/native/macos/Info.plist"
-if [[ "${1:-}" == --dev ]]; then
-  edition_args+=(--dev)
+if [[ $# == 1 && "$1" == --dev ]]; then
   mkdir -p build
   cp "$helper_plist" build/MacDevAudio.plist
   helper_plist="$PWD/build/MacDevAudio.plist"
@@ -31,4 +29,4 @@ codesign --force --sign - vendor/MeetingAudio
 npm run build
 .venv-mlx/bin/python -m PyInstaller --noconfirm --clean --distpath build/mac-backend \
   --workpath build/mac-pyinstaller LocalMeetingNotesMac.spec
-node scripts/package-mac.cjs "${edition_args[@]}"
+node scripts/package-mac.cjs "$@"

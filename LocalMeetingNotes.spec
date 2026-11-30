@@ -2,6 +2,7 @@
 
 from importlib.metadata import distribution, packages_distributions
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -79,6 +80,11 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+
+# CUDA remains an optional user-installed runtime. Recent CTranslate2 wheels
+# include a cuDNN dispatcher which must not override the managed GPU runtime.
+cuda_dll = re.compile(r"^(?:cublas|cudnn|cudart|cufft|curand|cusolver|cusparse|nvrtc|nvjitlink|nvcuda).*\.dll$", re.IGNORECASE)
+a.binaries = [entry for entry in a.binaries if not cuda_dll.fullmatch(Path(entry[0]).name)]
 
 license_dir = Path(workpath) / "licenses"
 license_dir.mkdir()

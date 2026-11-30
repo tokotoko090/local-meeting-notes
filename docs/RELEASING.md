@@ -19,6 +19,7 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 
 - Windows のタグは `vX.Y.Z`、インストーラーは `LocalMeetingNotesSetup-X.Y.Z.exe`。GitHub の Latest に指定し、v1.0.0 の更新経路を維持します。
 - macOS のタグは `macos-vX.Y.Z`、配布物は `LocalMeetingNotes-macos-arm64-X.Y.Z.dmg` と同名の ZIP。GitHub の Latest は Windows に維持します。
+- `package.json` では Windows の `version` と Mac の `macVersion` を個別に更新します。Windows のバージョンを変更したら `package-lock.json` も更新します。
 - CI は OS ごとに独立したジョブでテストとビルドを行います。Windows の公開可否は Windows の検証で判断します。
 
 1. 対象のコミットから Windows は `npm run build:windows`、Mac は `npm run build:mac` でビルドします。
@@ -31,3 +32,5 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 ## Mac の署名と公証
 
 配布用ビルドには Apple Developer Program、Developer ID Application 証明書、`notarytool` のキーチェーンプロファイルが必要です。`LMN_MAC_SIGN_IDENTITY` と `LMN_MAC_NOTARY_PROFILE` は署名端末の環境変数で指定します。CI はアドホック署名でビルドします。正式公開の前に、署名・公証済みのビルドで録音権限、文字起こし、両版の共存、署名済み ZIP による更新を実機確認します。
+
+配布前に Mac ビルドに含まれる PyAV、FFmpeg、依存ライブラリの構成を調べ、ライセンスと対応ソースの配布条件を確認してください。

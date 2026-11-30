@@ -41,12 +41,20 @@ New-Item -ItemType Directory -Force -Path release | Out-Null
 & $python -m PyInstaller --noconfirm --clean --distpath dist-app --workpath $workPath LocalMeetingNotes.spec
 if ($LASTEXITCODE -ne 0) { throw "Build command failed with exit code $LASTEXITCODE" }
 
-$editionArgs = if ($Dev) { @("--dev") } else { @() }
-& $python scripts/build-icon.py dist-app @editionArgs
+$iconArgs = @("scripts/build-icon.py", "dist-app")
+$packageArgs = @("scripts/package-windows.cjs")
+if ($Dev) {
+  $iconArgs += "--dev"
+  $packageArgs += "--dev"
+}
+& $python @iconArgs
 if ($LASTEXITCODE -ne 0) { throw "Windows icon generation failed." }
 
-node scripts/package-windows.cjs @editionArgs
+node @packageArgs
 if ($LASTEXITCODE -ne 0) { throw "Electron packaging failed with exit code $LASTEXITCODE" }
+if (-not (Test-Path -LiteralPath "dist-app\desktop\LocalMeetingNotes$suffix.exe")) {
+  throw "The packaged executable does not match the requested edition."
+}
 
 if (-not $AppOnly) {
   $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue

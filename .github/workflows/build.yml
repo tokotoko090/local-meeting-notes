@@ -27,6 +27,7 @@ jobs:
       - run: node --test tests/updater.test.cjs
       - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies
       - run: python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe
+      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies -AppOnly -Dev
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64-stable
@@ -47,6 +48,7 @@ jobs:
       - run: |
           test "$(uname -m)" = arm64
           command -v ffmpeg || brew install ffmpeg
+          brew list libomp >/dev/null || brew install libomp
           LMN_CI_NO_METAL=1 PYTHON=python bash scripts/setup-mac.sh
       - run: .venv-mlx/bin/python -m unittest discover -s tests -v
       - run: node --test tests/updater.test.cjs

@@ -10,7 +10,7 @@ icon_source="$PWD/native/macos/AppIcon.icon"
 icon_output="$PWD/build/mac-icon"
 if [[ "${1:-}" == --dev ]]; then
   icon_output="$PWD/build/mac-icon-dev"
-  icon_source="$PWD/build/MacDev.icon"
+  icon_source="$PWD/build/mac-icon-dev-source/AppIcon.icon"
   mkdir -p "$icon_source"
   cp -R "$PWD/native/macos/AppIcon.icon/Assets" "$icon_source/"
   node -e 'const fs=require("node:fs"); const icon=JSON.parse(fs.readFileSync(process.argv[1])); icon.fill["linear-gradient"]=["srgb:1,0.68,0.27,1","srgb:0.72,0.25,0.05,1"]; fs.writeFileSync(process.argv[2],JSON.stringify(icon));' \
