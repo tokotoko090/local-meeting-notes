@@ -39,6 +39,7 @@ export default function App() {
   }, [app.existingOutputDir, app.busy]);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const active = app.busy;
+  const recordingTab = tab === "record";
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -66,15 +67,32 @@ export default function App() {
           {active ? <ActiveSession app={app} recordOnly={sessionRecordOnly} /> : app.state === "complete" && tab === sessionTab ?
             sessionRecordOnly ? <RecordingSaved app={app} onNew={nextRecording} onTranscribe={recover} /> :
               <SessionResult app={app} onNew={nextRecording} onEdit={() => setPromptTarget(app.outputDir)} /> : <div className="setup-content">
-            <div className="setup-heading"><h3>{tab === "record" ? "録音の準備" : "保存済みの音声を文字起こし"}</h3><p>{tab === "record" ? "自分の声と相手の声を、2つの音声で残します。" : "このアプリで保存した録音フォルダを選択してください。"}</p></div>
+            <div className="setup-heading">
+              <div>
+                <h3>{recordingTab ? "録音の準備" : "保存済みの音声を文字起こし"}</h3>
+                <p>{recordingTab ? "自分の声と相手の声を、2つの音声で残します。" : "このアプリで保存した録音フォルダを選択してください。"}</p>
+              </div>
+              {recordingTab && app.capabilities?.platform === "win32" && app.capabilities.audio_monitor && (
+                <button className="monitor-action" onClick={app.toggleAudioMonitor} disabled={app.busy || app.monitorBusy || !app.devicesLoaded || !app.micDevices.length}>
+                  {app.monitoring ? "入力テストを停止" : "入力テスト"}
+                </button>
+              )}
+            </div>
             {tab === "record" ? <AudioSources app={app} /> : <div className="existing-picker"><div className="folder-symbol"><FolderOpen size={25} /></div><div><label htmlFor="existing-output">録音フォルダ</label><input id="existing-output" value={app.existingOutputDir} onChange={event => app.setExistingOutputDir(event.target.value)} placeholder="mic.wav・system.wav を含むフォルダ" title={app.existingOutputDir} /></div><button onClick={app.pickExistingOutputFolder}><FolderOpen size={16} />フォルダを選択</button></div>}
             {tab === "existing" && <div className="existing-prompt-actions"><button onClick={() => setPromptTarget(app.existingOutputDir.trim())} disabled={app.busy || existingPrompt?.path !== app.existingOutputDir.trim() || existingPrompt?.status !== "ready"}>保存済みプロンプトを編集</button>{existingPrompt?.status === "loading" && <span className="field-hint">プロンプトを確認中…</span>}{existingPrompt?.status === "missing" && <span className="field-hint">{existingPrompt.error || "このフォルダに編集できるプロンプトはありません。"}</span>}</div>}
             {tab === "record" && app.devicesLoaded && !app.micDevices.length && <p className="inline-notice">マイクが見つかりません。接続を確認し、設定から音声デバイスを再読み込みしてください。</p>}
-            <ModelPicker app={app} />
-            {app.capabilities?.model_setup && <>
-              <ModelSetup key={app.model} model={app.model} />
-              {tab === "record" && <label className="field-hint record-only"><input type="checkbox" checked={recordOnly} onChange={event => setRecordOnly(event.target.checked)} /> 録音のみ（文字起こしは後で）</label>}
-            </>}
+            <section className="transcription-options" aria-label="文字起こしの設定">
+              {recordingTab && app.capabilities?.model_setup && (
+                <label className="record-only">
+                  <input type="checkbox" checked={recordOnly} onChange={event => setRecordOnly(event.target.checked)} />
+                  <span>録音のみ<span className="record-only-detail">文字起こしは保存後に実行できます</span></span>
+                </label>
+              )}
+              {(!recordingTab || !recordOnly) && <>
+                <ModelPicker app={app} />
+                {app.capabilities?.model_setup && <ModelSetup key={app.model} model={app.model} />}
+              </>}
+            </section>
             {tab === "record" ? <OutputLocation app={app} /> : <p className="overwrite-note">元の音声は残ります。文字起こしとプロンプトは、手動編集した内容も含めて新しい結果で上書きします。</p>}
             {app.state === "error" && <div className="error-message" role="alert"><strong>処理を完了できませんでした</strong><p>{app.error}</p>{app.canRecover && app.outputDir && <button onClick={recover} className="text-button">保存した音声でやり直す<ArrowRight size={14} /></button>}</div>}
             {tab === "record" && app.capabilities?.platform === "darwin" && <p className="capture-note">Macで再生される音全体を録音します。初回の共有画面ではディスプレイを選択してください。映像は保存しません。</p>}
