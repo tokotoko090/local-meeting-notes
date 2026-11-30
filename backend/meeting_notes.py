@@ -125,7 +125,11 @@ def configure_binary_paths() -> None:
 def resolve_ffmpeg() -> str | None:
     # Installed builds use an independently validated executable, never a PATH
     # shim or an old executable extracted from the PyInstaller archive.
-    candidates = [Path(sys.executable).resolve().parent / "vendor" / "ffmpeg.exe"]
+    vendor = Path(sys.executable).resolve().parent / "vendor"
+    bundled = vendor / "lmn-ffmpeg" / "ffmpeg.exe" if IS_FROZEN else RESOURCE_ROOT / "vendor" / "ffmpeg-windows-x64" / "ffmpeg.exe"
+    if bundled.is_file():
+        return str(bundled)
+    candidates = [vendor / "ffmpeg.exe"]
     component_root = Path(os.environ.get("LOCAL_MEETING_NOTES_DATA_ROOT", str(DEFAULT_APP_DATA_ROOT))) / "components" / "ffmpeg"
     try:
         metadata = json.loads((component_root / "current.json").read_text(encoding="utf-8"))
@@ -838,7 +842,8 @@ def prepare_audio_for_whisper(audio_path: Path) -> Path:
     prepared_path = audio_path.with_name(f"{audio_path.stem}_whisper.wav")
     if prepared_path.exists() and prepared_path.stat().st_mtime >= audio_path.stat().st_mtime:
         return prepared_path
-    if sys.platform == "win32":
+    ffmpeg = resolve_ffmpeg()
+    if sys.platform == "win32" and ffmpeg is None:
         # Keep WAV conversion streaming and retain the derived WAV.
         import miniaudio
 
@@ -854,7 +859,6 @@ def prepare_audio_for_whisper(audio_path: Path) -> Path:
             temporary.unlink(missing_ok=True)
         return prepared_path
 
-    ffmpeg = resolve_ffmpeg()
     if ffmpeg is None:
         return audio_path
 

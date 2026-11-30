@@ -9,10 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg-windows.yml
+
   windows:
+    needs: ffmpeg
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-windows-x64
+          path: vendor/ffmpeg-windows-x64
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,12 +35,39 @@ jobs:
       - run: node --test tests/updater.test.cjs
       - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies
       - run: python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe
-      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies -AppOnly -Dev
+      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies -Dev
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64-stable
-          path: release/LocalMeetingNotesSetup-*.exe
+          name: windows-x64-installers
+          path: |
+            release/LocalMeetingNotesSetup-*.exe
+            release/LocalMeetingNotesDevSetup-*.exe
           if-no-files-found: error
+
+  windows-clean:
+    needs: windows
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-installers
+          path: release
+      - name: 既存キャッシュなしのインストールと文字起こし
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --output release/legacy.exe https://github.com/tokotoko090/local-meeting-notes/releases/download/v1.0.0/LocalMeetingNotesSetup-1.0.0.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = node -p "require('./package.json').version"
+          python scripts/verify-windows-clean.py --stable "release/LocalMeetingNotesSetup-$version.exe" --dev "release/LocalMeetingNotesDevSetup-$version.exe" --legacy release/legacy.exe
 
   mac:
     runs-on: macos-26

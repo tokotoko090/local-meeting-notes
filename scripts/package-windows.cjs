@@ -73,6 +73,11 @@ async function main() {
 
   const backend = path.join(resources, 'backend');
   fs.cpSync(path.join(build, 'LocalMeetingNotesBackend'), backend, { recursive: true });
+  const ffmpeg = path.join(backend, 'vendor', 'lmn-ffmpeg');
+  fs.mkdirSync(ffmpeg, { recursive: true });
+  for (const file of ['ffmpeg.exe', 'COPYING.LGPLv2.1', 'COPYING.LGPLv3', 'SHA256SUMS']) {
+    fs.copyFileSync(path.join(root, 'vendor/ffmpeg-windows-x64', file), path.join(ffmpeg, file));
+  }
   fs.cpSync(path.join(root, 'dist'), path.join(resources, 'dist'), { recursive: true });
   fs.copyFileSync(path.join(root, 'installer/apply-update.ps1'), path.join(resources, 'apply-update.ps1'));
   fs.writeFileSync(path.join(resources, 'update-files.txt'), [...fs.readdirSync(stage), 'Uninstall.exe'].join('\n'));

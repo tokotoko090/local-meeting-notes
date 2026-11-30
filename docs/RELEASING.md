@@ -29,6 +29,14 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 
 検証用ファイル、音声、設定、キャッシュはローカルに保管します。配布物と日本語のリリースノートだけを公開します。
 
+## 開発環境のない Windows での検証
+
+利用者の PC に Python、Node.js、FFmpeg を入れる必要はありません。配布版には Python と Electron の実行環境、文字起こしエンジン、WAV 用に構成した FFmpeg が含まれます。音声認識用モデルは初回にアプリから取得します。Dev と Stable が使うキャッシュはアプリのインストール先と別にあります。
+
+Windows 用 FFmpeg は `scripts/build-windows-ffmpeg.sh` で公式ソースをクロスビルドします。Windows のビルドは `vendor/ffmpeg-windows-x64` を使い、空の場合は GitHub CLI で対象の Actions 成果物を取得します。ビルドはバイナリとソースの SHA-256、設定、WAV 変換を検証します。Windows の Release に `ffmpeg-9.1-windows-source.zip` を添付します。ZIP には、対応する未改変ソース、ライセンス、ビルドスクリプト、照合用ハッシュを含めます。
+
+Windows Sandbox が使える場合は、ネットワークと作業用フォルダを割り当ててインストールから確認します。使えない場合は GitHub Actions の Windows ジョブを使います。`scripts/verify-windows-clean.py --stable <候補> --dev <Dev> --legacy <v1.0.0>` は、既存の開発ツールを PATH から外し、空のモデルキャッシュと一時プロファイルで実行します。両版のインストール、旧版からの上書き、FFmpeg、モデル初回取得、キャッシュ共有、`HF_HUB_OFFLINE=1` での CPU 文字起こし、設定と録音の保持、プロンプト生成を確認します。自動更新ワーカーの回帰テストは `node --test tests/updater.test.cjs`、配布候補の終了時更新と音声入出力、CUDA は実機で確認します。ホストの開発ツール、既存モデル、録音を削除して環境を用意しないでください。
+
 ## Mac の署名と公証
 
 配布用ビルドには Apple Developer Program、Developer ID Application 証明書、`notarytool` のキーチェーンプロファイルが必要です。`LMN_MAC_SIGN_IDENTITY` と `LMN_MAC_NOTARY_PROFILE` は署名端末の環境変数で指定します。CI はアドホック署名でビルドします。正式公開の前に、署名・公証済みのビルドで録音権限、文字起こし、両版の共存、署名済み ZIP による更新を実機確認します。

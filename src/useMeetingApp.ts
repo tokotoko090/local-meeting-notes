@@ -65,6 +65,20 @@ function deviceKindLabel(kind: AudioDevice["kind"]): string {
   return "その他";
 }
 
+export async function apiCall(path: string, body?: unknown) {
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } catch {
+    return { ok: false, error: "ローカル処理に接続できません。アプリを再起動してください。" };
+  }
+}
+
 export function useMeetingApp() {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const monitorSupported = useRef(false);
@@ -169,20 +183,6 @@ export function useMeetingApp() {
       startedAt.current = null;
       setState("error");
       setError((current) => payload.message || current || "処理に失敗しました。");
-    }
-  }
-
-  async function apiCall(path: string, body?: unknown) {
-    try {
-      const response = await fetch(`${API_BASE}${path}`, {
-        method: body ? "POST" : "GET",
-        headers: body ? { "content-type": "application/json" } : undefined,
-        body: body ? JSON.stringify(body) : undefined
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
-    } catch {
-      return { ok: false, error: "ローカル処理に接続できません。アプリを再起動してください。" };
     }
   }
 
@@ -400,7 +400,7 @@ export function useMeetingApp() {
     }
   }
 
-  async function startRecording() {
+  async function startRecording(recordOnly = false) {
     if (!capabilities || !devicesLoaded || !devices.some(device => device.kind === "mic") || ["starting", "recording", "processing"].includes(stateRef.current) || closing) return;
     const epoch = ++operationEpoch.current;
     setState("starting");
@@ -408,7 +408,7 @@ export function useMeetingApp() {
     if (epoch !== operationEpoch.current || closingRequested.current) { setState("idle"); return; }
     setCanRecover(false); setPromptReady(false); setCopyStatus(""); setOutputDir(""); setNotice(""); setElapsed(0); setStage("prepare");
     setError("");
-    const options = { micDeviceId: devices.find(d => d.index === selectedMicDeviceIndex && d.kind === "mic")?.id, model, transcribeDevice, micDeviceIndex: selectedMicDeviceIndex, systemDeviceIndex: selectedSystemDeviceIndex, outputRoot: outputRootDir };
+    const options = { micDeviceId: devices.find(d => d.index === selectedMicDeviceIndex && d.kind === "mic")?.id, model, transcribeDevice, micDeviceIndex: selectedMicDeviceIndex, systemDeviceIndex: selectedSystemDeviceIndex, outputRoot: outputRootDir, ...(recordOnly ? { recordOnly } : {}) };
     const revision = lifecycleRevision.current;
     const result = await apiCall("/api/recording/start", options);
     if (operationEpoch.current !== epoch) return;

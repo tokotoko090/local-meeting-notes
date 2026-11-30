@@ -29,6 +29,16 @@ if (-not $UseInstalledPythonDependencies) {
   if ($LASTEXITCODE -ne 0) { throw "Build command failed with exit code $LASTEXITCODE" }
 }
 
+$ffmpeg = Join-Path $root "vendor/ffmpeg-windows-x64"
+if (-not (Test-Path -LiteralPath (Join-Path $ffmpeg "ffmpeg.exe"))) {
+  $ffmpegRun = gh run list --repo tokotoko090/local-meeting-notes --workflow ffmpeg-windows.yml --status success --limit 1 --json databaseId --jq ".[0].databaseId"
+  if ($LASTEXITCODE -ne 0 -or -not $ffmpegRun) { throw "Obtain the pinned FFmpeg artifact. See docs/RELEASING.md." }
+  gh run download $ffmpegRun --repo tokotoko090/local-meeting-notes --name ffmpeg-windows-x64 --dir $ffmpeg
+  if ($LASTEXITCODE -ne 0) { throw "Could not obtain the pinned FFmpeg artifact." }
+}
+& $python scripts/verify-bundled-ffmpeg.py $ffmpeg
+if ($LASTEXITCODE -ne 0) { throw "The bundled FFmpeg did not pass validation." }
+
 $workPath = Join-Path "build" ("pyinstaller-" + (Get-Date -Format "yyyyMMddHHmmss"))
 if (Test-Path -LiteralPath "dist-app") {
   $distPath = (Resolve-Path -LiteralPath "dist-app").Path

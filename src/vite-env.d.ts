@@ -50,6 +50,7 @@ export type SettingsResult = {
 };
 
 export type Capabilities = {
+  model_setup?: boolean;
   audio_monitor?: boolean;
   default_transcribe_device?: string;
   ok: boolean;

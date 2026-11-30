@@ -309,6 +309,7 @@ def capabilities() -> dict[str, Any]:
     result: dict[str, Any] = {
         "ok": True, "platform": sys.platform, "transcribe_devices": ["mlx"] if sys.platform == "darwin" else ["cpu", "auto", "cuda"],
         "audio_monitor": sys.platform == "win32", "cuda_setup": sys.platform == "win32",
+        "model_setup": sys.platform == "win32",
         "models": [{"id": name, "label": name} for name in MODEL_NAMES],
         "default_model": default_transcription_model(),
         "default_transcribe_device": "mlx" if sys.platform == "darwin" else "auto",
@@ -642,6 +643,7 @@ def start_recording(
     system_device_index: int | None = None,
     output_root: str = "",
     mic_device_id: str = "",
+    record_only: bool = False,
 ) -> dict[str, Any]:
     global RECORDER, LATEST_OUTPUT_DIR
     stop_audio_monitor()
@@ -653,6 +655,8 @@ def start_recording(
         return {"ok": False, "error": str(exc)}
 
     args = ["record", "--model", model, "--transcribe-device", transcribe_device]
+    if record_only:
+        args.append("--skip-transcribe")
     try:
         root = resolve_recording_root(output_root)
         root.mkdir(parents=True, exist_ok=True)
@@ -914,6 +918,10 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/settings":
             self.send_json(settings_payload())
             return
+        if parsed.path == "/api/model-setup" and sys.platform == "win32":
+            from backend import model_setup
+            self.send_json(model_setup.status(parse_qs(parsed.query).get("model", [""])[0]))
+            return
         if parsed.path == "/api/events":
             query = parse_qs(parsed.query)
             since = int(query.get("since", ["0"])[0] or "0")
@@ -949,6 +957,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_post(self) -> None:
         body = read_json_body(self)
+        if self.path == "/api/model-setup" and sys.platform == "win32":
+            from backend import model_setup
+            self.send_json(model_setup.prepare(str(body.get("model") or "")))
+            return
         if self.path == "/api/audio-monitor/start":
             indices = [body.get(key) for key in ("micDeviceIndex", "systemDeviceIndex")]
             self.send_json(start_audio_monitor(*(int(value) if value not in (None, "") else None for value in indices)))
@@ -967,6 +979,7 @@ class Handler(BaseHTTPRequestHandler):
                     int(system_index) if system_index not in (None, "") else None,
                     str(body.get("outputRoot") or ""),
                     str(body.get("micDeviceId") or ""),
+                    record_only=body.get("recordOnly") is True,
                 )
             )
             return

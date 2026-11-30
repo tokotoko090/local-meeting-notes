@@ -65,6 +65,10 @@ select:disabled { opacity: .6; }
 .chip { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 9px; background: var(--accent-soft); border-radius: 20px; padding: 5px 8px; }
 .field-hint { font-size: 11px; color: var(--muted); line-height: 1.7; margin-top: 8px; }
 .field-hint span { display: block; margin-top: 2px; }
+.model-setup { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: -9px 0 10px; }
+.model-setup .field-hint { margin: 0; }
+.model-setup progress { accent-color: var(--accent); }
+.record-only { display: block; margin: 0 0 12px; }
 .windows-device { margin-top: 12px; display: grid; gap: 7px; }
 .output-location { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 13px; min-width: 0; }
 .output-location > svg { flex-shrink: 0; color: var(--muted); }

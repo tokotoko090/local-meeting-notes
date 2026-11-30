@@ -97,3 +97,5 @@
 - Windows の検証には `python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe` を使う。配布候補はインストールから確認する。NSIS の `/D=<インストール先>` は実際のコマンドラインの末尾に置く。PowerShell から NSIS に渡す引数は一つの配列にまとめる。
 - Windows PowerShell に直接 `DETACHED_PROCESS` を指定すると、終了コード 0 でもコマンドが実行されない場合がある。更新では通常起動した PowerShell の `Start-Process` を使い、ワーカーが PID を記録してから Electron を終了する。保守端末の PowerShell モジュールパスを引き継いでも動くよう、SHA-256 は .NET で計算する。`node --test tests/updater.test.cjs` でワーカーとロールバックを実行できる。
 - GitHub の Pull Request、コミット説明、リリースノート、作業報告は原則日本語で書く。実録音・設定・モデル・個別の検証ログは Git や CI のアップロード対象に含めない。
+- Windows 配布版は Python・Node.js・FFmpeg の事前導入を前提にしない。WAV 用 FFmpeg のバイナリとライセンスを同梱し、対応ソースとビルドスクリプトを Release に添える。音声認識用モデルはアプリ内で取得し、Dev・Stable が同じ互換キャッシュを参照する。更新でモデルを消さない。
+- 公開前は実機に加え、開発用 PATH と既存キャッシュを使わない環境で検証する。Sandbox が使えない場合は `scripts/verify-windows-clean.py` と Windows CI を使う。空キャッシュでモデルを取得し、設定保持、同梱 FFmpeg、オフライン CPU とプロンプト生成を確認する。ホストの開発環境・録音・モデルは削除しない。
