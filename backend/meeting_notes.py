@@ -24,7 +24,7 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.2"
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 DEFAULT_APP_DATA_ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LocalMeetingNotes"
@@ -470,21 +470,41 @@ def wait_for_stop(stop_event: threading.Event, duration: int | None) -> None:
             return
 
 
-def assert_file_has_audio(path: Path) -> None:
-    if not path.exists() or path.stat().st_size <= 44:
-        raise UserFacingError(f"{path.name} was not recorded or is empty.")
-
-
 def has_audio_frames(path: Path) -> bool:
     return path.exists() and path.stat().st_size > 44
+
+
+def has_non_silent_samples(path: Path) -> bool:
+    try:
+        if path.stat().st_size == 0:
+            return False
+        with wave.open(str(path), "rb") as track:
+            sample_width = track.getsampwidth()
+            frame_width = sample_width * track.getnchannels()
+            silence = b"\x80" if sample_width == 1 else b"\x00"
+            frames_remaining = track.getnframes()
+            while frames_remaining:
+                count = min(frames_remaining, 65536)
+                samples = track.readframes(count)
+                if len(samples) != count * frame_width:
+                    raise wave.Error("truncated PCM data")
+                if samples.strip(silence):
+                    track.setpos(track.getnframes() - 1)
+                    if len(track.readframes(1)) != frame_width:
+                        raise wave.Error("truncated PCM data")
+                    return True
+                frames_remaining -= count
+    except FileNotFoundError:
+        return False
+    except (EOFError, wave.Error) as exc:
+        raise UserFacingError(f"{path.name}: WAV の読み取りに失敗しました ({exc or 'invalid WAV header'})") from exc
+    return False
 
 
 def run_record(args: argparse.Namespace) -> int:
     if sys.platform == "darwin":
         return run_record_macos(args)
     configure_binary_paths()
-    if resolve_ffmpeg() is None:
-        raise UserFacingError("ffmpeg was not found in PATH. Install ffmpeg before recording.")
 
     output_dir = Path(args.output_dir) if args.output_dir else timestamp_dir(Path("output"))
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -556,6 +576,7 @@ def run_record(args: argparse.Namespace) -> int:
                 encoding="utf-8",
                 errors="replace",
                 env=child_env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             children.append((file_name, child))
             for stream_name in ("stdout", "stderr"):
@@ -609,18 +630,16 @@ def run_record(args: argparse.Namespace) -> int:
     metadata["duration_seconds"] = duration_seconds
     (output_dir / "metadata.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    mic_errors = [message for message in captured_errors if message.startswith("mic.wav:")]
-    system_errors = [message for message in captured_errors if message.startswith("system.wav:")]
-    for message in system_errors:
+    for message in captured_errors:
         write_log(output_dir, f"warning {message}")
-        emit("warning", message=f"PC出力音声の録音で警告: {message}")
-    if mic_errors:
-        raise UserFacingError(mic_errors[0])
-
-    assert_file_has_audio(output_dir / "mic.wav")
-    if not has_audio_frames(output_dir / "system.wav"):
-        write_log(output_dir, "system.wav contains no audio frames; continuing with an empty system transcript")
-        emit("warning", message="system.wav に音声フレームがありません。PC側で音声が再生されているか確認してください。")
+        emit("warning", message=f"録音で警告: {message}")
+    available = [name for name, _ in child_specs if has_audio_frames(output_dir / name)]
+    if not available:
+        raise UserFacingError("マイクとPC出力のどちらにも録音された音声フレームがありません。")
+    for name, _ in child_specs:
+        if name not in available:
+            write_log(output_dir, f"{name} contains no audio frames; continuing")
+            emit("warning", message=f"{name} に音声フレームがありません。")
     emit("recording_stopped", duration_seconds=duration_seconds)
 
     if not args.skip_transcribe:
@@ -732,7 +751,7 @@ def transcribe_audio(audio_path: Path, model_name: str, transcribe_device: str =
     if sys.platform == "darwin":
         from backend import mlx_transcription
         mlx_transcription.validate_model(model_name)
-        if not has_audio_frames(audio_path):
+        if not has_non_silent_samples(audio_path):
             return {"source_file": audio_path.name, "language": "ja", "language_probability": None,
                     "runtime_device": "mlx", "compute_type": "float16", "segments": []}
         result = mlx_transcription.transcribe(
@@ -740,7 +759,11 @@ def transcribe_audio(audio_path: Path, model_name: str, transcribe_device: str =
             status=lambda message: emit("status", message=message),
         )
         return {"source_file": audio_path.name, **result}
-    if not has_audio_frames(audio_path):
+    from backend.windows_transcription import WindowsTranscriptionSession, ModelDownloadError
+    if session is None:
+        with WindowsTranscriptionSession() as single_audio_session:
+            return transcribe_audio(audio_path, model_name, transcribe_device, single_audio_session)
+    if not has_non_silent_samples(audio_path):
         return {
             "source_file": audio_path.name,
             "language": "ja",
@@ -748,12 +771,15 @@ def transcribe_audio(audio_path: Path, model_name: str, transcribe_device: str =
             "segments": [],
         }
     configure_cuda_dll_paths()
-    from backend.windows_transcription import WindowsTranscriptionSession, ModelDownloadError
-    if session is None:
-        with WindowsTranscriptionSession() as single_audio_session:
-            return transcribe_audio(audio_path, model_name, transcribe_device, single_audio_session)
 
     whisper_audio_path = prepare_audio_for_whisper(audio_path)
+    whisper_input: Any = str(whisper_audio_path)
+    if sys.platform == "win32":
+        import numpy as np
+
+        with wave.open(str(whisper_audio_path), "rb") as stream:
+            whisper_input = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2").astype(np.float32)
+        whisper_input /= 32768.0
     last_error: Exception | None = None
     for device, compute_type in whisper_runtime_attempts(transcribe_device):
         try:
@@ -761,7 +787,7 @@ def transcribe_audio(audio_path: Path, model_name: str, transcribe_device: str =
                 status=lambda message: emit("status", message=message))
             emit("transcribing", file=audio_path.name)
             segments, info = model.transcribe(
-                str(whisper_audio_path),
+                whisper_input,
                 language="ja",
                 vad_filter=True,
                 beam_size=1,
@@ -809,10 +835,26 @@ def whisper_runtime_attempts(transcribe_device: str) -> list[tuple[str, str]]:
 
 
 def prepare_audio_for_whisper(audio_path: Path) -> Path:
-    ffmpeg = resolve_ffmpeg()
     prepared_path = audio_path.with_name(f"{audio_path.stem}_whisper.wav")
     if prepared_path.exists() and prepared_path.stat().st_mtime >= audio_path.stat().st_mtime:
         return prepared_path
+    if sys.platform == "win32":
+        # Keep WAV conversion streaming and retain the derived WAV.
+        import miniaudio
+
+        with tempfile.NamedTemporaryFile(dir=audio_path.parent, suffix=".wav.part", delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            with wave.open(str(temporary), "wb") as target:
+                target.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                for frames in miniaudio.stream_file(str(audio_path), nchannels=1, sample_rate=16000, frames_to_read=16384):
+                    target.writeframesraw(frames.tobytes())
+            os.replace(temporary, prepared_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return prepared_path
+
+    ffmpeg = resolve_ffmpeg()
     if ffmpeg is None:
         return audio_path
 
@@ -838,7 +880,8 @@ def prepare_audio_for_whisper(audio_path: Path) -> Path:
             "s16",
             str(temp_output),
         ]
-        result = subprocess.run(command, text=True, capture_output=True, check=False, encoding="utf-8", errors="replace")
+        result = subprocess.run(command, text=True, capture_output=True, check=False, encoding="utf-8",
+                                errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             suffix = f": {detail}" if detail else ""

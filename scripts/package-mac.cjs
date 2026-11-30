@@ -3,24 +3,32 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { packager } = require('@electron/packager');
 const root = path.resolve(__dirname, '..');
+const { edition } = require('../electron/edition.cjs');
+const channel = edition(process.argv.includes('--dev'));
+const { version } = require('../package.json');
+const identity = !channel.dev && process.env.LMN_MAC_SIGN_IDENTITY;
+const notary = process.env.LMN_MAC_NOTARY_PROFILE;
+const canUpdate = Boolean(identity && notary);
 (async () => {
-  execFileSync('/bin/bash', [path.join(root, 'scripts/build-mac-icon.sh')], { stdio: 'inherit' });
-  const iconOutput = path.join(root, 'build/mac-icon');
+  if (identity && !notary) throw new Error('LMN_MAC_NOTARY_PROFILE is required for signed distribution.');
+  execFileSync('/bin/bash', [path.join(root, 'scripts/build-mac-icon.sh'), ...(channel.dev ? ['--dev'] : [])], { stdio: 'inherit' });
+  const iconOutput = path.join(root, channel.dev ? 'build/mac-icon-dev' : 'build/mac-icon');
   const stage = path.join(root, 'build/mac-stage');
   fs.mkdirSync(path.join(stage, 'electron'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'electron/main.cjs'), path.join(stage, 'electron/main.cjs'));
+  fs.cpSync(path.join(root, 'electron'), path.join(stage, 'electron'), { recursive: true });
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
-    name: 'local-meeting-notes', productName: 'Local Meeting Notes', version: require('../package.json').version,
+    name: channel.dev ? 'local-meeting-notes-dev' : 'local-meeting-notes',
+    productName: channel.name, channel: channel.dev ? 'dev' : 'stable', version, macUpdates: canUpdate,
     main: 'electron/main.cjs', description: 'ローカル議事録作成ツール', author: 'Local Meeting Notes'
   }, null, 2));
   const apps = await packager({
-    dir: stage, name: 'Local Meeting Notes', platform: 'darwin', arch: 'arm64',
+    dir: stage, name: channel.name, platform: 'darwin', arch: 'arm64',
     electronVersion: require('electron/package.json').version, out: path.join(root, 'release'),
     download: { cacheRoot: path.join(root, 'build/electron-cache') },
     ...(fs.existsSync(path.join(root, 'build/electron-zips', `electron-v${require('electron/package.json').version}-darwin-arm64.zip`))
       ? { electronZipDir: path.join(root, 'build/electron-zips') } : {}),
     icon: path.join(iconOutput, 'AppIcon.icns'),
-    overwrite: true, asar: true, appBundleId: 'com.localmeetingnotes.desktop',
+    overwrite: true, asar: true, appBundleId: channel.id,
     appCategoryType: 'public.app-category.productivity', darwinDarkModeSupport: true,
     extendInfo: { LSMinimumSystemVersion: '15.0',
       CFBundleIconFile: 'AppIcon.icns', CFBundleIconName: 'AppIcon',
@@ -28,7 +36,7 @@ const root = path.resolve(__dirname, '..');
       NSAudioCaptureUsageDescription: '会議相手の音声をMacの再生音から録音します。' }
   });
   for (const outputPath of apps) {
-    const appPath = path.join(outputPath, 'Local Meeting Notes.app');
+    const appPath = path.join(outputPath, channel.name + '.app');
     const resources = path.join(appPath, 'Contents/Resources');
     // Modern macOS uses the layered asset; macOS 15 uses the ICNS fallback.
     fs.copyFileSync(path.join(iconOutput, 'Assets.car'), path.join(resources, 'Assets.car'));
@@ -38,9 +46,28 @@ const root = path.resolve(__dirname, '..');
     fs.mkdirSync(path.join(resources, 'vendor'), { recursive: true });
     fs.copyFileSync(path.join(root, 'vendor/MeetingAudio'), path.join(resources, 'vendor/MeetingAudio'));
     fs.chmodSync(path.join(resources, 'vendor/MeetingAudio'), 0o755);
-    execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--entitlements',
+    fs.copyFileSync(path.join(root, 'installer/apply-mac-update.sh'), path.join(resources, 'apply-mac-update.sh'));
+    execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', identity || '-', ...(identity ? ['--timestamp', '--options', 'runtime'] : []), '--entitlements',
       path.join(root, 'native/macos/entitlements.plist'), appPath], { stdio: 'inherit' });
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', appPath], { stdio: 'inherit' });
+    if (!channel.dev) {
+      const stem = path.join(root, 'release', `LocalMeetingNotes-macos-arm64-${version}`);
+      const zip = () => execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', appPath, stem + '.zip'], { stdio: 'inherit' });
+      fs.rmSync(stem + '.zip', { force: true });
+      zip();
+      if (canUpdate) {
+        execFileSync('/usr/bin/xcrun', ['notarytool', 'submit', stem + '.zip', '--keychain-profile', notary, '--wait'], { stdio: 'inherit' });
+        execFileSync('/usr/bin/xcrun', ['stapler', 'staple', appPath], { stdio: 'inherit' });
+        fs.rmSync(stem + '.zip');
+        zip();
+      }
+      execFileSync('/usr/bin/hdiutil', ['create', '-ov', '-format', 'UDZO', '-volname', channel.name, '-srcfolder', appPath, stem + '.dmg'], { stdio: 'inherit' });
+      if (canUpdate) {
+        execFileSync('/usr/bin/codesign', ['--force', '--timestamp', '--sign', identity, stem + '.dmg'], { stdio: 'inherit' });
+        execFileSync('/usr/bin/xcrun', ['notarytool', 'submit', stem + '.dmg', '--keychain-profile', notary, '--wait'], { stdio: 'inherit' });
+        execFileSync('/usr/bin/xcrun', ['stapler', 'staple', stem + '.dmg'], { stdio: 'inherit' });
+      }
+    }
     console.log(`Mac app: ${appPath}`);
   }
 })().catch(error => { console.error(error); process.exit(1); });

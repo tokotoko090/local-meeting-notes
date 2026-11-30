@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { AudioDevice, AudioLevel, BackendEvent, Capabilities, PromptResult, GpuStatusResult, SettingsResult, UpdateCheckResult } from "./vite-env";
+import type { AudioDevice, AudioLevel, BackendEvent, Capabilities, PromptResult, GpuStatusResult, SettingsResult } from "./vite-env";
 
 type RecordingState = "starting" | "idle" | "recording" | "processing" | "complete" | "error";
 
-const API_BASE = window.location.port === "5173" ? "http://127.0.0.1:8765" : window.location.origin;
+const API_BASE = import.meta.env.DEV && window.location.port === "5173" ? "http://127.0.0.1:8876" : window.location.origin;
 const silentLevel: AudioLevel = { rms_dbfs: -60, peak_dbfs: -60, clipping: false, active: false, updated_at: 0 };
 const mojibakeDeviceNameReplacements: Record<string, string> = {
   "\ufffdT\ufffdE\ufffd\ufffd\ufffdh \ufffd}\ufffdb\ufffdp\ufffd[": "サウンド マッパー",
@@ -78,6 +78,7 @@ export function useMeetingApp() {
   function setState(next: RecordingState | ((current: RecordingState) => RecordingState)) {
     const value = typeof next === "function" ? next(stateRef.current) : next;
     stateRef.current = value;
+    document.documentElement.dataset.meetingState = value;
     commitState(value);
   }
   const [model, setModel] = useState("");
@@ -108,10 +109,6 @@ export function useMeetingApp() {
   const [systemDevice, setSystemDevice] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const [events, setEvents] = useState<BackendEvent[]>([]);
-  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
-  const [updateStatus, setUpdateStatus] = useState("");
-  const [updateBusy, setUpdateBusy] = useState(false);
-  const [downloadedInstaller, setDownloadedInstaller] = useState("");
   const [gpuStatus, setGpuStatus] = useState<GpuStatusResult | null>(null);
   const [gpuBusy, setGpuBusy] = useState(false);
   const startedAt = useRef<number | null>(null);
@@ -526,59 +523,6 @@ export function useMeetingApp() {
     }
   }
 
-  async function checkForUpdates() {
-    setUpdateBusy(true);
-    setUpdateStatus("更新を確認しています...");
-    setNotice("");
-    setDownloadedInstaller("");
-    try {
-      const result: UpdateCheckResult = await apiCall("/api/update/check");
-      setUpdateInfo(result);
-      if (!result.ok) {
-        setUpdateStatus(result.error || "更新を確認できませんでした。");
-      } else if (result.update_available) {
-        setUpdateStatus(`バージョン ${result.latest_version} が利用できます。`);
-      } else {
-        setUpdateStatus(`最新版です。現在のバージョン: ${result.current_version || "不明"}`);
-      }
-    } finally {
-      setUpdateBusy(false);
-    }
-  }
-
-  async function downloadUpdate() {
-    setUpdateBusy(true);
-    setUpdateStatus("インストーラーをダウンロードしています...");
-    setNotice("");
-    try {
-      const result: UpdateCheckResult = await apiCall("/api/update/download", {});
-      if (!result.ok) {
-        setUpdateStatus(result.error || "更新をダウンロードできませんでした。");
-        return;
-      }
-      setDownloadedInstaller(result.installer_path || "");
-      setUpdateStatus(`バージョン ${result.latest_version || ""} をダウンロードしました。`);
-    } finally {
-      setUpdateBusy(false);
-    }
-  }
-
-  async function installUpdate() {
-    setUpdateBusy(true);
-    setUpdateStatus("インストーラーを起動しています...");
-    setNotice("");
-    try {
-      const result: UpdateCheckResult = await apiCall("/api/update/install", {});
-      if (!result.ok) {
-        setUpdateStatus(result.error || "インストーラーを起動できませんでした。");
-        return;
-      }
-      setUpdateStatus("インストーラーを起動しました。アプリは終了します。");
-    } finally {
-      setUpdateBusy(false);
-    }
-  }
-
   async function shutdownApp() {
     if (closingRequested.current) return;
     closingRequested.current = true;
@@ -639,10 +583,10 @@ export function useMeetingApp() {
     selectedSystemDeviceIndex, setSelectedSystemDeviceIndex: (value: number | "") => { if (monitorWanted.current) void stopAudioMonitor(); setSelectedSystemDeviceIndex(value); }, error, outputDir, outputRootDir,
     monitoring, monitorBusy, audioLevels, toggleAudioMonitor, stopAudioMonitor,
     defaultOutputRootDir, promptTemplate, defaultPromptTemplate, settingsLoaded, savePromptTemplate, readPrompt, savePrompt, existingOutputDir, setExistingOutputDir, micDevice, systemDevice, elapsed, events,
-    updateInfo, updateStatus, updateBusy, downloadedInstaller, gpuStatus, gpuBusy, statusLabel, busy, devicesLoaded,
+    gpuStatus, gpuBusy, statusLabel, busy, devicesLoaded,
     micDevices, systemDevices, startRecording, stopRecording, transcribeExisting, openFolder, copyPrompt,
     pickExistingOutputFolder, pickRecordingOutputRoot, refreshDevices, refreshCapabilities, refreshGpuStatus,
-    setupGpuRuntime, checkForUpdates, downloadUpdate, installUpdate, shutdownApp, notice, connectionError, stage, canRecover, newRecording,
+    setupGpuRuntime, shutdownApp, notice, connectionError, stage, canRecover, newRecording,
   };
 }
 

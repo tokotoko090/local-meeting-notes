@@ -48,10 +48,6 @@ waitForServer()
     });
     electron.on("exit", (code) => {
       console.error(`Electron exited with code ${code}`);
-      if (code === 3221225477) {
-        console.error(`Electron crashed before startup. Browser fallback is available at http://127.0.0.1:${port}`);
-        return;
-      }
       vite.kill();
       process.exit(code ?? 0);
     });

@@ -8,6 +8,9 @@ import { PromptEditor } from "./components/PromptEditor";
 import { SettingsDialog } from "./components/SettingsDialog";
 
 type Tab = "record" | "existing";
+const windowsDesktop = new URLSearchParams(window.location.search).get("desktop") === "windows";
+const devEdition = new URLSearchParams(window.location.search).get("edition") === "dev";
+if (devEdition) document.documentElement.dataset.edition = "dev";
 
 export default function App() {
   const app = useMeetingApp();
@@ -43,7 +46,14 @@ export default function App() {
   function recover() { app.setExistingOutputDir(app.outputDir); setTab("existing"); }
   function nextRecording() { app.newRecording(); setTab("record"); }
   return <main className="app-shell">
-    <header className="app-header"><div className="brand"><img src={appIcon} alt="" width="44" height="44" /><div><h1>Local Meeting Notes</h1></div></div><div className="header-actions"><span className={`status-badge state-${app.state}`} role="status"><span className="status-dot" />{app.statusLabel}</span><button className="icon-button" aria-label="設定" onClick={() => setSettingsOpen(true)}><Settings2 size={19} /></button><button className="quit-button" aria-label="保存して終了" onClick={app.shutdownApp} disabled={app.closing}><Power size={15} /><span>保存して終了</span></button></div></header>
+    <header className="app-header">
+      <div className="brand"><img src={appIcon} alt="" width="44" height="44" /><div><h1>Local Meeting Notes{devEdition ? " (Dev)" : ""}</h1></div></div>
+      <div className="header-actions">
+        <span className={`status-badge state-${app.state}`} role="status"><span className="status-dot" />{app.statusLabel}</span>
+        <button className="icon-button" aria-label="設定" onClick={() => setSettingsOpen(true)}><Settings2 size={19} /></button>
+        {!windowsDesktop && <button className="quit-button" aria-label="保存して終了" onClick={() => window.meetingDesktop ? window.meetingDesktop.quit() : app.shutdownApp()} disabled={app.closing}><Power size={15} /><span>保存して終了</span></button>}
+      </div>
+    </header>
     <div className="workspace">
 
       {app.connectionError && <div role="status" className="inline-notice connection-notice">{app.connectionError}</div>}

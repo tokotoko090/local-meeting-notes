@@ -1,0 +1,193 @@
+const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { spawn } = require('node:child_process');
+
+const repository = 'tokotoko090/local-meeting-notes';
+const repoURL = `https://github.com/${repository}`;
+const apiURL = `https://api.github.com/repos/${repository}/releases`;
+const maxAssetSize = 1024 ** 3;
+
+function selectRelease(releases, platform, current) {
+  const mac = platform === 'darwin';
+  const pattern = mac ? /^macos-v(\d+\.\d+\.\d+)$/ : /^v(\d+\.\d+\.\d+)$/;
+  const compare = (a, b) => {
+    const right = b.split('.').map(Number);
+    return a.split('.').map(Number).reduce((result, part, i) => result || part - right[i], 0);
+  };
+  const matching = [];
+  for (const release of releases) {
+    const version = pattern.exec(release.tag_name)?.[1];
+    if (!version || release.draft !== false || release.prerelease !== false || compare(version, current) <= 0) continue;
+    const name = mac ? `LocalMeetingNotes-macos-arm64-${version}.zip` : `LocalMeetingNotesSetup-${version}.exe`;
+    if (!release.assets?.some(asset => asset.name === name)) continue;
+    const asset = release.assets.find(asset => asset.name === name);
+    const url = `${repoURL}/releases/download/${release.tag_name}/${name}`;
+    matching.push({
+      version, name, url, size: asset.size, digest: asset.digest,
+      valid: asset.state === 'uploaded' && asset.browser_download_url === url &&
+        Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= maxAssetSize &&
+        /^sha256:[0-9a-f]{64}$/.test(asset.digest),
+      releaseURL: `${repoURL}/releases/tag/${release.tag_name}`,
+    });
+  }
+  return matching.sort((a, b) => compare(b.version, a.version))[0];
+}
+
+async function verifyAsset(file, asset) {
+  if ((await fs.stat(file)).size !== asset.size) throw new Error('Release asset size mismatch');
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(file)) hash.update(bytes);
+  if (`sha256:${hash.digest('hex')}` !== asset.digest) throw new Error('Release asset SHA-256 mismatch');
+}
+
+async function requestAsset(url, request, signal) {
+  let target = new URL(url);
+  for (let count = 0; count < 5; count++) {
+    if (!['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(target.hostname) ||
+        target.protocol !== 'https:' || target.port || target.username || target.password) throw new Error('Unexpected release asset host');
+    const response = await request(target.href, { redirect: 'manual', signal });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      await response.body?.cancel();
+      if (!location) break;
+      target = new URL(location, target);
+    } else {
+      if (!response.ok || !response.body) throw new Error(`GitHub HTTP ${response.status}`);
+      return response.body;
+    }
+  }
+  throw new Error('Could not resolve the release download URL');
+}
+
+function updater({ version, directory, platform = process.platform, request = fetch, log = () => {} }) {
+  let enabled = true;
+  let state = { stage: 'idle', version, enabled };
+  let candidate, ready, active, controller;
+  const preferences = path.join(directory, 'preferences.json');
+  const snapshot = () => ({ ...state, enabled });
+  const show = (stage, details = {}) => { state = { stage, version, ...details }; };
+
+  async function load() {
+    try { enabled = JSON.parse(await fs.readFile(preferences, 'utf8')).enabled !== false; }
+    catch (error) { if (error.code !== 'ENOENT') log(error.message); }
+  }
+
+  async function setEnabled(value) {
+    if (typeof value !== 'boolean') throw new Error('Invalid update preference');
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(preferences + '.tmp', JSON.stringify({ enabled: value }), { mode: 0o600 });
+    await fs.rename(preferences + '.tmp', preferences);
+    enabled = value;
+    if (!value) controller?.abort();
+    return snapshot();
+  }
+
+  async function find(signal) {
+    let url = apiURL + '?per_page=100';
+    let newest;
+    while (url) {
+      const response = await request(url, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': `LocalMeetingNotes/${version}` },
+        redirect: 'error', signal,
+      });
+      if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
+      const releases = await response.json();
+      const next = /<([^>]+)>; rel="next"/.exec(response.headers.get('link') || '')?.[1];
+      const match = selectRelease(releases, platform, newest?.version || version);
+      if (match) newest = match;
+      url = next?.startsWith(apiURL + '?') ? next : null;
+    }
+    return newest;
+  }
+
+  async function download(signal) {
+    if (!candidate.valid) throw new Error('GitHub release asset lacks valid integrity metadata');
+    await fs.mkdir(directory, { recursive: true });
+    const file = path.join(directory, candidate.name);
+    try { await verifyAsset(file, candidate); }
+    catch {
+      const partial = file + '.part';
+      await fs.rm(partial, { force: true });
+      let received = 0;
+      try {
+        const stream = await requestAsset(candidate.url, request, signal);
+        const measure = new Transform({
+          transform(chunk, encoding, callback) {
+            received += chunk.length;
+            if (received > candidate.size) return callback(new Error('Release asset is larger than advertised'));
+            show('downloading', { latest: candidate.version, releaseURL: candidate.releaseURL, progress: Math.floor(received * 100 / candidate.size) });
+            callback(null, chunk);
+          }
+        });
+        await pipeline(Readable.fromWeb(stream), measure, (await fs.open(partial, 'wx', 0o600)).createWriteStream(), { signal });
+        await verifyAsset(partial, candidate);
+        await fs.rename(partial, file);
+      } finally { await fs.rm(partial, { force: true }); }
+    }
+    if (signal.aborted) throw signal.reason;
+    ready = { file, asset: candidate };
+    show('ready', { latest: candidate.version, releaseURL: candidate.releaseURL });
+  }
+
+  function run(action, automatic = false) {
+    if (active || (automatic && !enabled)) return active || Promise.resolve(snapshot());
+    controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60 * 1000)]);
+    active = (async () => {
+      try {
+        if (action === 'check' || !candidate) {
+          show('checking');
+          ready = undefined;
+          candidate = await find(AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+        }
+        if (!candidate) show('current');
+        else if (automatic || action === 'download') {
+          show('downloading', { latest: candidate.version, releaseURL: candidate.releaseURL, progress: 0 });
+          await download(signal);
+        } else show('available', { latest: candidate.version, releaseURL: candidate.releaseURL });
+      } catch (error) {
+        log(error.message);
+        show(controller.signal.aborted ? 'idle' : 'error', { latest: candidate?.version, releaseURL: candidate?.releaseURL });
+      } finally {
+        active = undefined;
+        controller = undefined;
+      }
+      return snapshot();
+    })();
+    return active;
+  }
+
+  return { snapshot, setEnabled, load, run, prepared: () => ready };
+}
+
+function detach(executable, args, directory, windowsHide = false) {
+  return new Promise((resolve, reject) => {
+    const worker = spawn(executable, args, { cwd: directory, windowsHide, detached: true, stdio: 'ignore' });
+    worker.once('error', reject);
+    worker.once('spawn', () => { worker.unref(); resolve(); });
+  });
+}
+
+function launchWindowsUpdate(update, { backendPid, installDir, directory, resources }) {
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
+  const helper = path.join(directory, 'apply-update.ps1');
+  const script = path.join(resources, 'apply-update.ps1');
+  // Copy the worker away from the installation it will replace.
+  const command = `Copy-Item -LiteralPath ${quote(script)} -Destination ${quote(helper)} -ErrorAction Stop; & ${quote(helper)} ${quote(update.file)} ${quote(update.asset.digest.slice(7))} ${update.asset.size} ${quote(installDir)} ${process.pid} ${backendPid}`;
+  return detach(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], directory, true);
+}
+
+async function launchMacUpdate(update, { backendPid, bundle, directory, resources }) {
+  const helper = path.join(directory, 'apply-mac-update.sh');
+  await fs.copyFile(path.join(resources, 'apply-mac-update.sh'), helper);
+  return detach('/bin/bash', [helper, update.file, update.asset.digest.slice(7), String(update.asset.size),
+    bundle, String(process.pid), String(backendPid)], directory);
+}
+
+module.exports = { updater, selectRelease, verifyAsset, launchWindowsUpdate, launchMacUpdate };

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, RefreshCcw, Upload, X } from "lucide-react";
+import { Download, RefreshCcw, X } from "lucide-react";
 import type { MeetingApp } from "../useMeetingApp";
 import { useUnsavedPrompt } from "./useUnsavedPrompt";
+import { UpdateSettings } from "./UpdateSettings";
 import { OutputLocation } from "./MeetingControls";
 
 function permissionLabel(value?: string) {
@@ -61,7 +62,7 @@ export function SettingsDialog({ app, onClose }: { app: MeetingApp; onClose: () 
       <section className="settings-section"><h3>保存先</h3><OutputLocation app={app} compact /></section>
       {app.capabilities && app.capabilities.platform !== "darwin" && <section className="settings-section"><div className="field windows-device"><label htmlFor="transcribe-device">処理デバイス</label><select id="transcribe-device" value={app.transcribeDevice} onChange={event => app.setTranscribeDevice(event.target.value)} disabled={app.busy}>{app.capabilities.transcribe_devices.map(device => <option key={device}>{device}</option>)}</select></div></section>}
       {app.capabilities?.cuda_setup && <section className="settings-section"><h3>GPU（CUDA）</h3><p>{app.gpuStatus?.label || "確認中"}</p><p className="field-hint">{app.gpuStatus?.error || app.gpuStatus?.message}</p><div className="button-row"><button onClick={app.refreshGpuStatus} disabled={app.busy || app.gpuBusy}><RefreshCcw size={16} />診断</button><button onClick={app.setupGpuRuntime} disabled={app.busy || app.gpuBusy || !["setup_available", "setup_failed"].includes(app.gpuStatus?.state || "")}><Download size={16} />セットアップ</button></div></section>}
-      {app.capabilities?.updates && <section className="settings-section"><h3>アップデート</h3><p className="field-hint">{app.updateStatus || "新しいバージョンがあるか確認できます。"}</p>{app.updateInfo?.release_url && <a href={app.updateInfo.release_url} target="_blank" rel="noreferrer">リリース情報</a>}<div className="button-row"><button onClick={app.checkForUpdates} disabled={app.busy || app.updateBusy}><RefreshCcw size={16} />確認</button><button onClick={app.downloadUpdate} disabled={app.busy || app.updateBusy || !app.updateInfo?.update_available}><Download size={16} />ダウンロード</button><button onClick={app.installUpdate} disabled={app.busy || app.updateBusy || !app.downloadedInstaller}><Upload size={16} />インストール</button></div></section>}
+      <UpdateSettings busy={app.busy} editing={dirty || saving} />
       {app.notice && <p className="inline-notice" role="status">{app.notice}</p>}
       <p className="settings-footnote">音声と文字起こしは、このコンピュータ内で処理・保存されます。</p>
     </div>

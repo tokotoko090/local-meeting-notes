@@ -18,6 +18,8 @@ mkdir -p build/mlx-wheels
   build/mlx-wheels/mlx-0.32.2-cp313-cp313-macosx_15_0_arm64.whl \
   build/mlx-wheels/mlx_metal-0.32.2-py3-none-macosx_15_0_arm64.whl
 .venv-mlx/bin/python -m pip install -r backend/requirements-macos.lock
-.venv-mlx/bin/python -c 'import mlx.core as mx; assert mx.metal.is_available(), "Apple Silicon GPUが利用できません"' 
+if [[ "${LMN_CI_NO_METAL:-}" != 1 || "${CI:-}" != true ]]; then
+  .venv-mlx/bin/python -c 'import mlx.core as mx; assert mx.metal.is_available(), "Apple Silicon GPUが利用できません"'
+fi
 npm ci
 printf '%s\n' 'セットアップ完了。npm run build:mac でアプリを作成します。'

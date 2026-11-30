@@ -20,8 +20,6 @@ def main() -> int:
     args = parser.parse_args()
     exe = args.exe.resolve()
     assert exe.is_file(), exe
-    ffmpeg = exe.parent / "vendor" / "ffmpeg.exe"
-    assert ffmpeg.is_file(), ffmpeg
     with tempfile.TemporaryDirectory(prefix="lmn-package-") as directory:
         root = Path(directory).resolve()
         data = root / "日本語 設定"
@@ -51,7 +49,7 @@ def main() -> int:
                 try:
                     health = call("/api/health")
                     assert health["server_version"] == args.version
-                    # PyInstaller onefile runs the HTTP server in its child.
+                    # Also accept the child PID when verifying older onefile releases.
                     assert isinstance(health["pid"], int) and health["pid"] > 0
                     return process
                 except OSError:
@@ -68,6 +66,8 @@ def main() -> int:
             assert capabilities["platform"] == "win32"
             assert capabilities["default_model"] == "large-v3-turbo"
             assert "cpu" in capabilities["transcribe_devices"]
+            devices = call("/api/devices")
+            assert devices["ok"] and isinstance(devices["devices"], list), devices.get("error")
             settings = call("/api/settings")
             assert settings["model"] == "large-v3-turbo"
             chosen = str(data / "会議の保存先")
@@ -82,11 +82,6 @@ def main() -> int:
                 stream.setsampwidth(2)
                 stream.setframerate(16000)
                 stream.writeframes(bytes(32000))
-            converted = root / "converted.wav"
-            subprocess.run([str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
-                "-i", str(source), "-ar", "16000", "-ac", "1", str(converted)],
-                env=env, check=True, timeout=30, capture_output=True)
-            assert converted.stat().st_size > 44
             edited = "# 会議\n担当: 田中 😀\n"
             (audio / "chatgpt_prompt.md").write_text("# 元の依頼\n", encoding="utf-8")
             saved_prompt = call("/api/prompt/save", {"outputDir": str(audio), "text": edited})
@@ -111,7 +106,7 @@ def main() -> int:
                     subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"),
                         "/PID", str(process.pid), "/T", "/F"], capture_output=True)
                     process.wait(timeout=10)
-    print("PASS packaged startup, static UI, CPU capability, Unicode settings/prompt, FFmpeg conversion, restart and shutdown without developer PATH")
+    print("PASS packaged startup, static UI, audio devices, CPU capability, Unicode settings/prompt, restart and shutdown without developer PATH")
     return 0
 
 

@@ -28,18 +28,6 @@ export type AudioDevice = {
   kind: "mic" | "system" | "other";
 };
 
-export type UpdateCheckResult = {
-  ok: boolean;
-  current_version?: string;
-  latest_version?: string;
-  update_available?: boolean;
-  release_url?: string;
-  asset_name?: string;
-  asset_size?: number;
-  installer_path?: string;
-  error?: string;
-};
-
 export type GpuStatusResult = {
   ok: boolean;
   state?: "cpu" | "available" | "setup_available" | "setup_failed" | "setting_up";
@@ -66,7 +54,6 @@ export type Capabilities = {
   default_transcribe_device?: string;
   ok: boolean;
   platform: string;
-  updates: boolean;
   cuda_setup: boolean;
   transcribe_devices: string[];
   models: { id: string; label: string }[];

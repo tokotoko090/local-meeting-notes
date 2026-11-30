@@ -1,0 +1,67 @@
+name: Windows・macOS ビルド
+on:
+  pull_request:
+  push:
+    branches: [master, 'codex/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: choco install nsis -y --no-progress
+      - run: python -m pip install -r backend/installer-requirements.txt -r backend/build-requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: node --test tests/updater.test.cjs
+      - run: ./scripts/build-windows.ps1 -UseInstalledPythonDependencies
+      - run: python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-stable
+          path: release/LocalMeetingNotesSetup-*.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          test "$(uname -m)" = arm64
+          command -v ffmpeg || brew install ffmpeg
+          LMN_CI_NO_METAL=1 PYTHON=python bash scripts/setup-mac.sh
+      - run: .venv-mlx/bin/python -m unittest discover -s tests -v
+      - run: node --test tests/updater.test.cjs
+      - run: npm run build:mac
+      - run: npm run build:mac -- --dev
+      - run: |
+          for app in release/*/*.app; do
+            codesign --verify --strict --deep "$app"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+          done
+          for dmg in release/*.dmg; do hdiutil verify "$dmg"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-ci
+          path: |
+            release/LocalMeetingNotes-macos-arm64-*.dmg
+            release/LocalMeetingNotes-macos-arm64-*.zip
+          if-no-files-found: error

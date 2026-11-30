@@ -4,6 +4,12 @@
   -webkit-font-smoothing: antialiased; --bg: #f5f7f5; --surface: #fff; --subtle: #f6f8f6; --text: #253d33; --muted: #637168; --line: #e4eae5; --accent: #287a57; --accent-hover: #216b4b; --accent-soft: #eaf3ed; --danger: #b34141; --warning-bg: #fbf5e8; --warning: #82621f; --shadow: 0 12px 45px #203d2a05;
   color-scheme: light dark;
 }
+:root[data-edition="dev"] { --accent: #a74c10; --accent-hover: #8b3b09; --accent-soft: #fff0e4; }
+[data-edition="dev"] .brand img { filter: hue-rotate(-108deg); }
+@media (prefers-color-scheme: dark) {
+  :root[data-edition="dev"] { --accent: #e98e50; --accent-hover: #f5a56d; --accent-soft: #462b1b; }
+  [data-edition="dev"] .primary { color: #22150c; }
+}
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; }
 button, input, select { font: inherit; }

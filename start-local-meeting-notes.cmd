@@ -1,3 +1,2 @@
 @echo off
-cd /d "%~dp0"
-npm.cmd run start:browser
+start "" "%~dp0production\LocalMeetingNotes.exe"

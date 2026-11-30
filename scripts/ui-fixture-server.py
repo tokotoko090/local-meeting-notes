@@ -136,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(12)
         windows = state.scenario.startswith('windows')
         if parsed.path == '/api/capabilities':
-            return self.reply({'ok': True, 'platform': 'win32' if windows else 'darwin', 'audio_monitor': windows, 'updates': windows, 'cuda_setup': windows, 'transcribe_devices': ['cpu', 'auto', 'cuda'] if windows else ['mlx'], 'models': [{'id': name, 'label': f'{name} — {label}'} for name, label in MODELS], 'default_model': 'large-v3-turbo', 'default_transcribe_device': 'auto' if windows else 'mlx', 'permissions': {'microphone': 'granted', 'system_audio': 'granted'}})
+            return self.reply({'ok': True, 'platform': 'win32' if windows else 'darwin', 'audio_monitor': windows, 'cuda_setup': windows, 'transcribe_devices': ['cpu', 'auto', 'cuda'] if windows else ['mlx'], 'models': [{'id': name, 'label': f'{name} — {label}'} for name, label in MODELS], 'default_model': 'large-v3-turbo', 'default_transcribe_device': 'auto' if windows else 'mlx', 'permissions': {'microphone': 'granted', 'system_audio': 'granted'}})
         if parsed.path == '/api/devices':
             devices = [] if state.scenario == 'empty' else [{'id': 'demo-mic', 'index': 0, 'name': '検証用の非常に長い名前のUSBオーディオインターフェース・会議室マイク入力チャンネル' if state.scenario == 'long' else 'MacBook Airのマイク', 'channels': 1, 'sample_rate': 48000, 'is_input': True, 'is_loopback': False, 'is_default': True, 'kind': 'mic'}, {'id': 'demo-system', 'index': 1, 'name': 'スピーカー (Loopback)' if windows else 'Macのシステム音声', 'channels': 2, 'sample_rate': 48000, 'is_input': False, 'is_loopback': True, 'kind': 'system'}]
             return self.reply({'ok': True, 'devices': devices})
@@ -152,8 +152,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'ok': True, 'server_version': 'ui-fixture', 'busy': state.busy, 'recording': state.recording, 'shutting_down': state.closing})
         if parsed.path == '/api/gpu/status':
             return self.reply({'ok': True, 'state': 'setup_available', 'label': 'GPUをセットアップできます', 'runtime_ready': False})
-        if parsed.path == '/api/update/check':
-            return self.reply({'ok': True, 'current_version': '1.0.0', 'latest_version': '1.1.0', 'update_available': True, 'asset_name': 'Local-Meeting-Notes-Setup.exe', 'asset_size': 104857600})
         if parsed.path == '/__fixture/state':
             return self.reply({'ok': True, 'prompt_template': state.prompt_template, 'prompt_text': state.prompt_text, 'copied_text': state.copied_text, 'calls': state.calls, 'monitoring': state.monitoring})
         if parsed.path == '/__fixture/scenario':
@@ -247,9 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                     state.emit('status', message='録音を保存して終了します。')
                 elif self.path == '/api/gpu/setup':
                     return self.reply({'ok': True, 'state': 'available', 'label': 'GPUを利用できます', 'runtime_ready': True})
-                elif self.path == '/api/update/download':
-                    return self.reply({'ok': True, 'latest_version': '1.1.0', 'installer_path': 'C:\\Demo\\Local-Meeting-Notes-Setup.exe'})
-                elif self.path not in ('/api/prompt/copy', '/api/output/open', '/api/update/install'):
+                elif self.path not in ('/api/prompt/copy', '/api/output/open'):
                     return self.reply({'ok': False, 'error': 'Unknown fixture endpoint'}, 404)
             self.reply({'ok': True, 'output_dir': state.output})
         except (ValueError, TypeError) as exc:
