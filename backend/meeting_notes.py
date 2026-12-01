@@ -842,8 +842,8 @@ def prepare_audio_for_whisper(audio_path: Path) -> Path:
     prepared_path = audio_path.with_name(f"{audio_path.stem}_whisper.wav")
     if prepared_path.exists() and prepared_path.stat().st_mtime >= audio_path.stat().st_mtime:
         return prepared_path
-    ffmpeg = resolve_ffmpeg()
-    if sys.platform == "win32" and ffmpeg is None:
+    ffmpeg = None if sys.platform == "darwin" else resolve_ffmpeg()
+    if sys.platform in ("darwin", "win32") and ffmpeg is None:
         # Keep WAV conversion streaming and retain the derived WAV.
         import miniaudio
 

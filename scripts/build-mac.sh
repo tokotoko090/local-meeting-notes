@@ -26,6 +26,9 @@ xcrun swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macos15.0
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$helper_plist" \
   native/macos/MeetingAudio.swift -o vendor/MeetingAudio
 codesign --force --sign - vendor/MeetingAudio
+xcrun swiftc -swift-version 5 -O -target arm64-apple-macos15.0 \
+  -module-cache-path "$PWD/build/mac-module-cache" native/macos/MeetingUpdate.swift -o vendor/MeetingUpdate
+codesign --force --sign - vendor/MeetingUpdate
 npm run build
 .venv-mlx/bin/python -m PyInstaller --noconfirm --clean --distpath build/mac-backend \
   --workpath build/mac-pyinstaller LocalMeetingNotesMac.spec

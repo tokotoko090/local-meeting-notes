@@ -89,6 +89,8 @@
 - Real-device turbo validation uses ignored `.validation/` and `HF_HUB_OFFLINE=1` after acquisition. GPU/CPU performance and accuracy comparisons were explicitly removed from scope; do not claim Mac-equivalent performance. Model weights and personal audio must never enter Git or Actions artifacts.
 ## Dev・Stable の開発と正式公開
 
+- 共通配信の実装は `codex/unified-stable-release`。変更を確認できる単位で作業ブランチへ push し、別 OS ではその変更を取り込んで Dev を作り直す。正式リリースはユーザーが公開を指示した時点で行う。
+- Mac Stable の候補はアドホック署名を継続する。更新 ZIP は `macos-update.json` の Ed25519 署名で認証する。署名済みの digest を `MeetingUpdate.swift` に渡し、展開前に再照合してからアプリ本体をアトミックに交換する。公開前に Apple Silicon CI で更新、再起動、設定と録音の保持の確認が必要。Mac の駆動に Homebrew FFmpeg や PyAV は不要で、WAV を miniaudio で変換する。
 - Windows と Apple Silicon Mac は共通コードを使う。開発端末では `npm run install:dev` で Dev を導入する。OS 別の前提、保存先、移行、公開手順は [docs/RELEASING.md](docs/RELEASING.md) を参照する。
 - チャネルのアプリ名・識別子・保存先は `electron/edition.cjs` で管理する。Stable の Windows 保存先とアンインストール登録は v1.0.0 から引き継ぐ。Dev と Stable の Electron プロファイルは分離し、パッケージ起動のバックエンドは OS が割り当てたポートを使う。通常の Dev と Stable は同じモデルキャッシュを使う。
 - Windows は `vX.Y.Z` を GitHub Releases の Latest に指定する。Mac は `macos-vX.Y.Z` を使い Latest から外す。両 OS の CI は別ジョブとし、実機検証済みの OS から公開できる。公開済みのタグ・ファイルは差し替えない。公開した配布物の SHA-256 を、実機で検証したファイルと照合する。

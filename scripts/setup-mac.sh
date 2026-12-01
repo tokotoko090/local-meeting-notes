@@ -6,7 +6,6 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
 fi
 python_bin="${PYTHON:-python3.13}"
 "$python_bin" -c 'import sys; assert sys.version_info[:2] == (3,13), "Python 3.13が必要です"'
-command -v ffmpeg >/dev/null || { echo '先に ffmpeg をインストールしてください。'; exit 1; }
 "$python_bin" -m venv .venv-mlx
 # Newer macOS hosts would otherwise select macOS 26-only Metal binaries.
 # Select the macOS 15 wheels explicitly to preserve the app's minimum OS.

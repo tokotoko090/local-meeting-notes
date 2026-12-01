@@ -82,7 +82,6 @@ jobs:
           python-version: '3.13'
       - run: |
           test "$(uname -m)" = arm64
-          command -v ffmpeg || brew install ffmpeg
           brew list libomp >/dev/null || brew install libomp
           LMN_CI_NO_METAL=1 PYTHON=python bash scripts/setup-mac.sh
       - run: .venv-mlx/bin/python -m unittest discover -s tests -v
