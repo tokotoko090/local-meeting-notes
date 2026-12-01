@@ -97,6 +97,10 @@
 - Windows と Apple Silicon Mac は共通コードを使う。開発端末では `npm run install:dev` で Dev を導入する。OS 別の前提、保存先、移行、公開手順は [docs/RELEASING.md](docs/RELEASING.md) を参照する。
 - チャネルのアプリ名・識別子・保存先は `electron/edition.cjs` で管理する。Stable の Windows 保存先とアンインストール登録は v1.0.0 から引き継ぐ。Dev と Stable の Electron プロファイルは分離し、パッケージ起動のバックエンドは OS が割り当てたポートを使う。通常の Dev と Stable は同じモデルキャッシュを使う。
 - 共通の `vX.Y.Z` を GitHub Releases の Latest に指定する。両 OS の CI が通った一つのコミットから配布物と更新情報を作る。公開済みのタグとファイルを保持する。
+- v1.2.2 は公開ページの先頭に Windows と Mac の直接リンクを置き、既存の6 Assets に用途別の表示ラベルを設定済み。GitHub REST API の `label` だけを変更し、ファイル名、ダウンロード URL、SHA-256 は更新前後で一致。公開 HTML と Windows EXE、Mac DMG、Mac 更新 ZIP とマニフェストの取得応答（HTTP 206）を確認した。
+- 次回以降は `scripts/stable-asset-names.sh` が公開名を定義する。組み立てで Windows に手動用 EXE と旧版の更新用 EXE を同じ内容で用意し、Mac は手動用 DMG に新しい名前を付ける。Mac の更新用 ZIP と署名付きマニフェストの名前は維持する。公開前に新旧 EXE のバイト一致と、全ファイルの SHA-256 を照合する。
+- `scripts/publish-stable.sh` は本文の冒頭に OS 別の直接リンクを生成し、手動用と更新用の Assets に用途別のラベルを設定する。既存のドラフトはファイルを再アップロードせずラベルを照合する。手順と公開後の確認は [docs/RELEASING.md](docs/RELEASING.md) を参照。
+- 更新テストは `node --test tests/updater.test.cjs tests/mac-update.test.cjs` の4件が成功。実物の署名鍵や配布ファイルを使わず、組み立てから新規ドラフト・ラベルを更新するドラフトの公開までを模擬実行した。Windows 上の模擬実行でネイティブ版 `jq.exe` を使う場合は `jq --binary` で CRLF 出力を抑える。Actions は Ubuntu の jq を使う。
 - Stable の更新は `electron/updater.cjs` で正式リリースを選び、取得時と適用前にサイズ・SHA-256 を照合する。Electron の終了処理では録音・文字起こし・編集状態を確認し、バックエンドの idle-only 終了と組み合わせる。Windows の更新ワーカーはアプリファイルだけを退避し、失敗時に復元する。Mac は署名付き更新を使い、終了後に確認済みのアプリ本体だけを置き換える。
 - Windows の音声変換は miniaudio を使い、faster-whisper に PCM を渡す。Windows の PyInstaller パッケージには PyAV と Gyan 版 FFmpeg を入れない。faster-whisper 1.2.1 の任意デコーダ import をビルド時のコピーに対して変更する。依存の更新時は安定版の配布物を clean な Python 環境で再構築し、同梱ライセンスと実機での文字起こしを確認する。
 - Windows の検証には `python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe` を使う。配布候補はインストールから確認する。NSIS の `/D=<インストール先>` は実際のコマンドラインの末尾に置く。PowerShell から NSIS に渡す引数は一つの配列にまとめる。
