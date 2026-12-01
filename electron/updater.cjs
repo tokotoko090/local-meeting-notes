@@ -7,6 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const { execFile, spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
+const { macZipName, manifestName, manifestLimit, parseMacUpdateKey, verifyMacUpdate } = require('./mac-update.cjs');
 
 const repository = 'tokotoko090/local-meeting-notes';
 const repoURL = `https://github.com/${repository}`;
@@ -15,7 +16,7 @@ const maxAssetSize = 1024 ** 3;
 
 function selectRelease(releases, platform, current) {
   const mac = platform === 'darwin';
-  const pattern = mac ? /^macos-v(\d+\.\d+\.\d+)$/ : /^v(\d+\.\d+\.\d+)$/;
+  const pattern = /^v(\d+\.\d+\.\d+)$/;
   const compare = (a, b) => {
     const right = b.split('.').map(Number);
     return a.split('.').map(Number).reduce((result, part, i) => result || part - right[i], 0);
@@ -24,15 +25,20 @@ function selectRelease(releases, platform, current) {
   for (const release of releases) {
     const version = pattern.exec(release.tag_name)?.[1];
     if (!version || release.draft !== false || release.prerelease !== false || compare(version, current) <= 0) continue;
-    const name = mac ? `LocalMeetingNotes-macos-arm64-${version}.zip` : `LocalMeetingNotesSetup-${version}.exe`;
-    if (!release.assets?.some(asset => asset.name === name)) continue;
-    const asset = release.assets.find(asset => asset.name === name);
-    const url = `${repoURL}/releases/download/${release.tag_name}/${name}`;
+    const name = mac ? macZipName(version) : `LocalMeetingNotesSetup-${version}.exe`;
+    const asset = release.assets?.find(item => item.name === name);
+    const manifest = mac ? release.assets?.find(item => item.name === manifestName) : undefined;
+    if (!asset || (mac && !manifest)) continue;
+    const base = `${repoURL}/releases/download/${release.tag_name}/`;
+    const url = base + name;
     matching.push({
       version, name, url, size: asset.size, digest: asset.digest,
       valid: asset.state === 'uploaded' && asset.browser_download_url === url &&
         Number.isSafeInteger(asset.size) && asset.size > 0 && asset.size <= maxAssetSize &&
-        /^sha256:[0-9a-f]{64}$/.test(asset.digest),
+        /^sha256:[0-9a-f]{64}$/.test(asset.digest) &&
+        (!mac || manifest.state === 'uploaded' && manifest.browser_download_url === base + manifestName &&
+          Number.isSafeInteger(manifest.size) && manifest.size > 0 && manifest.size <= manifestLimit),
+      ...(mac ? { manifestURL: base + manifestName, manifestSize: manifest.size } : {}),
       releaseURL: `${repoURL}/releases/tag/${release.tag_name}`,
     });
   }
@@ -65,7 +71,8 @@ async function requestAsset(url, request, signal) {
   throw new Error('Could not resolve the release download URL');
 }
 
-function updater({ version, directory, platform = process.platform, request = fetch, log = () => {} }) {
+function updater({ version, directory, platform = process.platform, macUpdatePublicKey, request = fetch, log = () => {} }) {
+  const macKey = platform === 'darwin' && macUpdatePublicKey ? parseMacUpdateKey(macUpdatePublicKey) : undefined;
   let enabled = true;
   let state = { stage: 'idle', version, enabled };
   let candidate, ready, active, controller;
@@ -102,6 +109,20 @@ function updater({ version, directory, platform = process.platform, request = fe
       const match = selectRelease(releases, platform, newest?.version || version);
       if (match) newest = match;
       url = next?.startsWith(apiURL + '?') ? next : null;
+    }
+    if (newest?.manifestURL) {
+      if (!newest.valid) throw new Error('GitHub release asset lacks valid integrity metadata');
+      const stream = await requestAsset(newest.manifestURL, request, signal);
+      const chunks = [];
+      let received = 0;
+      for await (const chunk of Readable.fromWeb(stream)) {
+        received += chunk.length;
+        if (received > newest.manifestSize) throw new Error('Mac update manifest is larger than advertised');
+        chunks.push(chunk);
+      }
+      if (received !== newest.manifestSize) throw new Error('Mac update manifest size mismatch');
+      newest.manifest = Buffer.concat(chunks).toString('utf8');
+      verifyMacUpdate(newest.manifest, newest, macKey);
     }
     return newest;
   }
@@ -163,7 +184,12 @@ function updater({ version, directory, platform = process.platform, request = fe
     return active;
   }
 
-  return { snapshot, setEnabled, load, run, prepared: () => ready };
+  async function verifyPrepared(update) {
+    if (platform === 'darwin') verifyMacUpdate(update.asset.manifest, update.asset, macKey);
+    await verifyAsset(update.file, update.asset);
+  }
+
+  return { snapshot, setEnabled, load, run, prepared: () => ready, verifyPrepared };
 }
 
 function detach(executable, args, directory) {
@@ -198,11 +224,18 @@ async function launchWindowsUpdate(update, { backendPid, installDir, directory, 
   throw new Error('The update worker did not acknowledge startup. See update-worker.log.');
 }
 
-async function launchMacUpdate(update, { backendPid, bundle, directory, resources }) {
-  const helper = path.join(directory, 'apply-mac-update.sh');
-  await fs.copyFile(path.join(resources, 'apply-mac-update.sh'), helper);
-  return detach('/bin/bash', [helper, update.file, update.asset.digest.slice(7), String(update.asset.size),
-    bundle, String(process.pid), String(backendPid)], directory);
+async function launchMacUpdate(update, { backendPid, bundle, directory, resources, notarized }) {
+  const working = await fs.mkdtemp(path.join(directory, 'mac-worker-'));
+  const helper = path.join(working, 'MeetingUpdate');
+  try {
+    await fs.copyFile(path.join(resources, 'vendor', 'MeetingUpdate'), helper);
+    await fs.chmod(helper, 0o700);
+    await detach(helper, [update.file, update.asset.digest.slice(7), String(update.asset.size),
+      update.asset.version, bundle, String(process.pid), String(backendPid), notarized ? 'notarized' : 'adhoc'], directory);
+  } catch (error) {
+    await fs.rm(working, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 module.exports = { updater, selectRelease, verifyAsset, launchWindowsUpdate, launchMacUpdate };

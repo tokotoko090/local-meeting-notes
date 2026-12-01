@@ -24,7 +24,9 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-APP_VERSION = "1.1.2"
+from backend.version import product_version
+
+APP_VERSION = product_version()
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 DEFAULT_APP_DATA_ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "LocalMeetingNotes"
@@ -842,8 +844,8 @@ def prepare_audio_for_whisper(audio_path: Path) -> Path:
     prepared_path = audio_path.with_name(f"{audio_path.stem}_whisper.wav")
     if prepared_path.exists() and prepared_path.stat().st_mtime >= audio_path.stat().st_mtime:
         return prepared_path
-    ffmpeg = resolve_ffmpeg()
-    if sys.platform == "win32" and ffmpeg is None:
+    ffmpeg = None if sys.platform == "darwin" else resolve_ffmpeg()
+    if sys.platform in ("darwin", "win32") and ffmpeg is None:
         # Keep WAV conversion streaming and retain the derived WAV.
         import miniaudio
 

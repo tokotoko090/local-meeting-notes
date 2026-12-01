@@ -2,7 +2,7 @@
 
 ## Dev のビルドと導入
 
-Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac は Python 3.13、Xcode 26 以降、FFmpeg が必要です。Mac の初回セットアップは `bash scripts/setup-mac.sh` です。作業中の Dev を閉じ、`npm run install:dev` を実行します。Windows では `npm.cmd run install:dev` でも実行できます。
+Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac は Node.js 22、Python 3.13、Xcode 26 以降が必要です。Mac の初回セットアップは `bash scripts/setup-mac.sh` です。作業中の Dev を閉じ、`npm run install:dev` を実行します。Windows では `npm.cmd run install:dev` でも実行できます。
 
 | | Windows | macOS |
 | --- | --- | --- |
@@ -15,17 +15,16 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 
 旧版の録音と設定を引き継ぐ場合は、録音・処理が完了してから旧アプリを閉じます。Dev の初回起動前に `python scripts/migrate-dev-data.py` を実行してください。標準および設定済みの保存先にある録音フォルダをコピーし、ファイルごとに SHA-256 で照合します。Windows で導入済みの CUDA ランタイムも Dev 側へコピーします。Dev の保存先はコピー側の `output` です。元の設定は `migration-original-settings.json` でも確認できます。Dev の設定フォルダが既にある場合は処理を停止します。
 
-## OS ごとの公開
+## Dev の変更を共有する
 
-- Windows のタグは `vX.Y.Z`、インストーラーは `LocalMeetingNotesSetup-X.Y.Z.exe`。GitHub の Latest に指定し、v1.0.0 の更新経路を維持します。
-- macOS のタグは `macos-vX.Y.Z`、配布物は `LocalMeetingNotes-macos-arm64-X.Y.Z.dmg` と同名の ZIP。GitHub の Latest は Windows に維持します。
-- `package.json` では Windows の `version` と Mac の `macVersion` を個別に更新します。Windows のバージョンを変更したら `package-lock.json` も更新します。
-- CI は OS ごとに独立したジョブでテストとビルドを行います。Windows の公開可否は Windows の検証で判断します。
+修正は作業している OS の Dev で確認し、まとまるたびにコミットして `codex/…` の作業ブランチへ push します。別の PC では作業ブランチを取り込んで Dev を作り直します。作業ブランチへの push で両 OS の CI が動きます。リポジトリは公開設定です。
 
-1. 対象のコミットから Windows は `npm run build:windows`、Mac は `npm run build:mac` でビルドします。
-2. 新規導入、Dev と Stable の共存、録音、文字起こし、設定・音声の保持、更新を実機で検証します。Windows は v1.0.0 からの上書きと終了時の自動更新も検証します。SHA-256、ビルド元コミット、同梱ライセンスの確認結果を記録します。
-3. 公開リポジトリの `master` が検証したコミットと一致することを確認します。該当コミットを指定して GitHub Release のドラフトを作り、検証した配布物と `SHA256SUMS.txt` を添付します。
-4. ドラフトを再ダウンロードし、GitHub が表示するサイズ・SHA-256 と手元のハッシュが一致してから公開します。公開後もダウンロードと当該 OS の更新経路を確認します。公開済みのタグや配布物を修正する場合は新しいバージョンを作ります。
+## Windows・macOS の共通リリース
+
+1. `package.json` と `package-lock.json` の共通バージョンを上げ、リリース対象の変更を `master` に統合します。両 OS の配布物は同じコミットから作ります。
+2. GitHub Actions の `Windows・macOS 正式リリース` を `master` で実行します。`prepare` は検証済みの配布物を Actions にまとめます。正式公開の指示があったときは `publish` を選び、バージョンと日本語のリリースノートを入力します。どちらも同じ Windows と Apple Silicon CI を使い、失敗したら公開を保留します。
+3. `publish` は一つの `vX.Y.Z` ドラフトに Windows の EXE、Mac の DMG と更新 ZIP、`macos-update.json`、FFmpeg の対応ソース ZIP、`SHA256SUMS.txt` をそろえます。ドラフトから再取得し、GitHub のサイズと SHA-256、ビルド元コミットを照合して Latest にします。Windows の EXE 名を保つため、v1.0.0 の更新経路も使えます。
+4. 公開後は GitHub Latest と公開 URL のファイルを照合します。実機で確認できた項目をリリースノートに記します。Mac の初回から、更新の検証には Apple Silicon CI を使えます。ダウンロード後の初回起動、実機の録音権限、Metal/MLX は CI の更新検証に含まれません。修正を再公開する場合は新しいバージョンを作ります。
 
 検証用ファイル、音声、設定、キャッシュはローカルに保管します。配布物と日本語のリリースノートだけを公開します。
 
@@ -37,8 +36,12 @@ Windows 用 FFmpeg は `scripts/build-windows-ffmpeg.sh` で公式ソースを�
 
 Windows Sandbox が使える場合は、ネットワークと作業用フォルダを割り当ててインストールから確認します。使えない場合は GitHub Actions の Windows ジョブを使います。`scripts/verify-windows-clean.py --stable <候補> --dev <Dev> --legacy <v1.0.0>` は、既存の開発ツールを PATH から外し、空のモデルキャッシュと一時プロファイルで実行します。両版のインストール、旧版からの上書き、FFmpeg、モデル初回取得、キャッシュ共有、`HF_HUB_OFFLINE=1` での CPU 文字起こし、設定と録音の保持、プロンプト生成を確認します。自動更新ワーカーの回帰テストは `node --test tests/updater.test.cjs`、配布候補の終了時更新と音声入出力、CUDA は実機で確認します。ホストの開発ツール、既存モデル、録音を削除して環境を用意しないでください。
 
-## Mac の署名と公証
+## Mac のインストールとアプリ内更新
 
-配布用ビルドには Apple Developer Program、Developer ID Application 証明書、`notarytool` のキーチェーンプロファイルが必要です。`LMN_MAC_SIGN_IDENTITY` と `LMN_MAC_NOTARY_PROFILE` は署名端末の環境変数で指定します。CI はアドホック署名でビルドします。正式公開の前に、署名・公証済みのビルドで録音権限、文字起こし、両版の共存、署名済み ZIP による更新を実機確認します。
+Mac の Stable はアドホック署名で配布します。初回や従来の開発ビルドからの移行時は、GitHub Release の DMG を開き、`Local Meeting Notes.app` を `/Applications` または `~/Applications` に入れます。起動や更新後の録音時に macOS の確認を求められることがあります。[Apple の初回起動の案内](https://support.apple.com/ja-jp/102445)
 
-配布前に Mac ビルドに含まれる PyAV、FFmpeg、依存ライブラリの構成を調べ、ライセンスと対応ソースの配布条件を確認してください。
+Mac のアプリ内更新は、ZIP と同じ Release の署名付き `macos-update.json` を使用します。録音・文字起こし・編集中は適用を保留します。終了後に検証済みのアプリ本体を置き換え、次回の起動で新版を使います。権限などで置き換えられない場合は既存アプリが残るので、GitHub Release の DMG から入れ直せます。
+
+公開用 Ed25519 公開鍵はリポジトリ変数 `LMN_MAC_UPDATE_PUBLIC_KEY` に SPKI DER の Base64 で登録します。PKCS#8 PEM の秘密鍵は `master` のみが使える Actions 環境 `stable-release` のシークレット `LMN_MAC_UPDATE_PRIVATE_KEY` に登録し、復旧用の暗号化バックアップを保存します。通常の CI は毎回の一時鍵で更新を検証します。公開用の鍵を失った場合は、新しい鍵を内蔵した DMG から移行します。
+
+配布する Mac 版は miniaudio で録音 WAV を変換します。Homebrew FFmpeg と PyAV を除いた構成で、配布パッケージから 48 kHz WAV を 16 kHz モノラル PCM16 に変換することを CI で確かめます。同梱ライセンスは [第三者ライセンス](../THIRD_PARTY_NOTICES.md) を参照してください。

@@ -89,10 +89,15 @@
 - Real-device turbo validation uses ignored `.validation/` and `HF_HUB_OFFLINE=1` after acquisition. GPU/CPU performance and accuracy comparisons were explicitly removed from scope; do not claim Mac-equivalent performance. Model weights and personal audio must never enter Git or Actions artifacts.
 ## Dev・Stable の開発と正式公開
 
+- 共通配信の作業ブランチは `codex/unified-stable-release`。変更が確認できる単位で作業ブランチへ push し、別 OS では取り込んで Dev を作り直す。リポジトリは公開設定。正式公開はユーザーの指示で実施する。
+- 両 OS の版は `package.json` の `version` と `package-lock.json` で管理する。Python の凍結ビルドにも `build-metadata/package.json` を同梱する。Windows CI の `verify_windows_package.py` は Electron を介さずにバックエンドを起動するため、環境変数だけでなく同梱ファイルから版を読める構成が必要。
+- Mac Stable はアドホック署名を継続する。`electron/mac-update.cjs` が `macos-update.json` の Ed25519 署名を検証し、`MeetingUpdate.swift` が展開前にその ZIP のサイズ・SHA-256 を再照合する。旧アプリと候補は同じボリュームで `RENAME_SWAP` により交換する。既存の更新画面と録音・編集中の終了ガードを共用する。Sparkle は比較候補とし、現行 Electron の更新とデータ保護を実際の CI で確認できる自前の更新処理を採った。
+- `.github/workflows/build.yml` は Apple Silicon CI で一時鍵を生成し、`scripts/verify-mac-update.cjs` で DMG の導入、署名付き更新、未保存時の保留、再起動、データ保持、48 kHz WAV 変換を確認する。Mac の WAV は miniaudio で変換し、Homebrew FFmpeg と PyAV は配布物から外す。初回も CI で確認し、実機の初回起動、録音権限、MLX は未確認と記す。
+- `.github/workflows/release.yml` は `master` の手動実行専用。`prepare` は Actions 成果物の組み立て、`publish` はドラフト再取得・照合と Latest への公開。鍵は `stable-release` 環境と公開変数の設定を確認する。詳細は `docs/RELEASING.md`。
 - Windows と Apple Silicon Mac は共通コードを使う。開発端末では `npm run install:dev` で Dev を導入する。OS 別の前提、保存先、移行、公開手順は [docs/RELEASING.md](docs/RELEASING.md) を参照する。
 - チャネルのアプリ名・識別子・保存先は `electron/edition.cjs` で管理する。Stable の Windows 保存先とアンインストール登録は v1.0.0 から引き継ぐ。Dev と Stable の Electron プロファイルは分離し、パッケージ起動のバックエンドは OS が割り当てたポートを使う。通常の Dev と Stable は同じモデルキャッシュを使う。
-- Windows は `vX.Y.Z` を GitHub Releases の Latest に指定する。Mac は `macos-vX.Y.Z` を使い Latest から外す。両 OS の CI は別ジョブとし、実機検証済みの OS から公開できる。公開済みのタグ・ファイルは差し替えない。公開した配布物の SHA-256 を、実機で検証したファイルと照合する。
-- Stable の更新は `electron/updater.cjs` で GitHub の正式リリースを選び、取得時と適用前にサイズ・SHA-256 を照合する。Electron の終了処理では録音・文字起こし・編集状態を確認し、バックエンドの idle-only 終了と組み合わせる。Windows の更新ワーカーはアプリファイルだけを退避し失敗時に戻す。Mac では配布用署名・公証を有効にしたビルドで更新を設定し、署名の要件を照合してから入れ替える。
+- 共通の `vX.Y.Z` を GitHub Releases の Latest に指定する。両 OS の CI が通った一つのコミットから配布物と更新情報を作る。公開済みのタグとファイルを保持する。
+- Stable の更新は `electron/updater.cjs` で正式リリースを選び、取得時と適用前にサイズ・SHA-256 を照合する。Electron の終了処理では録音・文字起こし・編集状態を確認し、バックエンドの idle-only 終了と組み合わせる。Windows の更新ワーカーはアプリファイルだけを退避し、失敗時に復元する。Mac は署名付き更新を使い、終了後に確認済みのアプリ本体だけを置き換える。
 - Windows の音声変換は miniaudio を使い、faster-whisper に PCM を渡す。Windows の PyInstaller パッケージには PyAV と Gyan 版 FFmpeg を入れない。faster-whisper 1.2.1 の任意デコーダ import をビルド時のコピーに対して変更する。依存の更新時は安定版の配布物を clean な Python 環境で再構築し、同梱ライセンスと実機での文字起こしを確認する。
 - Windows の検証には `python scripts/verify_windows_package.py --exe production/resources/backend/LocalMeetingNotesBackend.exe` を使う。配布候補はインストールから確認する。NSIS の `/D=<インストール先>` は実際のコマンドラインの末尾に置く。PowerShell から NSIS に渡す引数は一つの配列にまとめる。
 - Windows PowerShell に直接 `DETACHED_PROCESS` を指定すると、終了コード 0 でもコマンドが実行されない場合がある。更新では通常起動した PowerShell の `Start-Process` を使い、ワーカーが PID を記録してから Electron を終了する。保守端末の PowerShell モジュールパスを引き継いでも動くよう、SHA-256 は .NET で計算する。`node --test tests/updater.test.cjs` でワーカーとロールバックを実行できる。
@@ -102,7 +107,7 @@
 
 ## Dev の UI 確認版 — 2026-11-30
 
-- Windows Dev にローカル配備してユーザーの確認を得た画面を、Windows Stable v1.2.1 に反映する。UI は共通コードに実装し、配備版はビルド時のエディションで選ぶ。macOS の配布バージョンは別に管理する。
+- Windows Dev にローカル配備してユーザーの確認を得た画面を、Windows Stable v1.2.1 に反映した。UI は共通コードに実装し、配備版はビルド時のエディションで選ぶ。v1.2.1 公開時は macOS のバージョンを別に管理していた。
 - 録音画面で `input[type="checkbox"]` にテキスト入力欄の全幅・40px 指定が当たっていた。チェックボックスを個別に指定し、操作対象の大きさはラベルで検証する。録音のみを選んだ場合は録音画面のモデル操作を隠し、保存済み音声タブからモデルを選べるようにする。
 - 録音の主操作は 860×640 の表示領域でもスクロール前に表示する。入力テストは録音見出しの隣に置き、モデルの取得状態・容量・進捗は同じ枠で表示する。設定の検出済みデバイス一覧は折りたたむ。
 - Windows の UI fixture は `/api/model-setup` の状態を切り替えられる。Dev の操作は `scripts/verify-ui.cjs` の `dev-model-setup-and-record-only` で検証する。実インストール時はタイトルバーから閉じた後、Electron と Python の子プロセスがともに終了してから NSIS を起動する。

@@ -4,7 +4,7 @@ Apple Silicon / macOS 15以上。ScreenCaptureKitでシステム音声とマイ�
 
 ## 開発・ビルド
 
-Node.js 22以上、Python 3.13、ffmpeg、Icon Composer対応のXcode 26以降が必要。アプリの最低動作OSはmacOS 15のまま。初回はユーザー本人が `sudo xcodebuild -license` でライセンスを確認・同意する。
+Node.js 22 以上、Python 3.13、Icon Composer 対応の Xcode 26 以降が必要。アプリの最低動作 OS は macOS 15。初回は `sudo xcodebuild -license` でライセンスを確認する。
 
 ```sh
 bash scripts/setup-mac.sh
@@ -15,9 +15,9 @@ npm run build:mac
 
 アプリアイコンはAppleのIcon Composer形式から自動生成します。原本・ビルド手順は[アイコンの説明](ICON.md)を参照してください。
 
-このアプリにはElectron、Pythonの実行環境、MLX Whisper、MLXのMetalライブラリ・シェーダー、音声フィルター・トークナイザー資材、ffmpegとその動的ライブラリ、Swift製録音ヘルパーを同梱する。初回モデル取得後はローカルで動作する。開発マシンの `.venv-mlx` やHomebrewを実行時に参照しないことを、完成したアプリで確認する。
+このアプリには Electron、Python、MLX Whisper、Metal ライブラリとシェーダー、音声フィルター、トークナイザー、WAV 変換用の miniaudio と Swift 製録音ヘルパーを同梱する。初回モデル取得後はローカルで動作する。完成したアプリは `.venv-mlx` や Homebrew を実行時に参照せずに動作する。
 
-`backend/requirements-macos.lock` はPython 3.13 / arm64でのビルド依存を固定する。セットアップは `.venv-mlx` を作成し、macOS 26のホストでもmacOS 15対応のMLXバイナリを明示的に選ぶ。MLX Whisperの変換用依存として開発環境に入るPyTorchは完成アプリから除外する。Windowsは既存requirementsと既存インストーラーを使用する。Macビルドはローカル利用向けのad-hoc署名で、Developer ID署名・公証は行わない。
+`backend/requirements-macos.lock` は Python 3.13 / arm64 のビルド依存を固定する。セットアップは `.venv-mlx` を作り、macOS 26 上でも macOS 15 対応の MLX バイナリを選ぶ。MLX Whisper の変換用に入る PyTorch は完成アプリから除く。配布版のアドホック署名と署名付きの自動更新は [開発と正式リリース](../../docs/RELEASING.md) を参照する。
 
 ## 文字起こし
 

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const readline = require('node:readline');
 const { edition } = require('./edition.cjs');
-const { updater, verifyAsset, launchWindowsUpdate, launchMacUpdate } = require('./updater.cjs');
+const { updater, launchWindowsUpdate, launchMacUpdate } = require('./updater.cjs');
 const packageInfo = require('../package.json');
 const root = path.resolve(__dirname, '..');
 const windows = process.platform === 'win32';
@@ -32,7 +32,7 @@ const installDir = path.dirname(process.execPath);
 const installedWindows = windows && app.isPackaged && !channel.dev &&
   fs.existsSync(path.join(process.resourcesPath, 'installed-edition'));
 const macBundle = path.resolve(installDir, '../..');
-const installedMac = process.platform === 'darwin' && app.isPackaged && !channel.dev && packageInfo.macUpdates &&
+const installedMac = process.platform === 'darwin' && app.isPackaged && !channel.dev && packageInfo.macUpdatePublicKey &&
   ['/Applications', path.join(os.homedir(), 'Applications')].includes(path.dirname(macBundle));
 
 function log(text) { logStream?.write(`${new Date().toISOString()} ${text}\n`); }
@@ -202,7 +202,7 @@ async function stopBackend() {
         const prepared = updateService.prepared();
         if (prepared) {
           try {
-            await verifyAsset(prepared.file, prepared.asset);
+            await updateService.verifyPrepared(prepared);
             update = prepared;
           } catch (error) {
             log(error.message);
@@ -227,7 +227,8 @@ async function stopBackend() {
         if (!edited) {
           try {
             fs.writeFileSync(applying, 'queued', { mode: 0o600 });
-            const options = { backendPid: backend.pid, installDir, bundle: macBundle, directory: updateDirectory, resources: process.resourcesPath };
+            const options = { backendPid: backend.pid, installDir, bundle: macBundle, directory: updateDirectory,
+              resources: process.resourcesPath, notarized: packageInfo.macNotarized };
             await (windows ? launchWindowsUpdate(update, options) : launchMacUpdate(update, options));
           } catch (error) {
             fs.rmSync(applying, { force: true });
@@ -324,7 +325,8 @@ else {
         fs.rmSync(applying, { force: true });
       }
       if (installedWindows || installedMac) {
-        updateService = updater({ version: packageInfo.version, directory: updateDirectory, log });
+        updateService = updater({ version: packageInfo.version, directory: updateDirectory, log,
+          macUpdatePublicKey: packageInfo.macUpdatePublicKey });
         await updateService.load();
       }
       await startBackend();

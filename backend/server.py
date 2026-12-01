@@ -27,6 +27,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.prompts import DEFAULT_PROMPT_TEMPLATE, TEMPLATE_SNAPSHOT_ENV, atomic_write_text, require_text
+from backend.version import product_version
 
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
@@ -40,7 +41,7 @@ if sys.platform == "darwin":
     WORK_ROOT = Path.home() / "Library" / "Application Support" / "Local Meeting Notes"
 WORK_ROOT = Path(os.environ.get("LOCAL_MEETING_NOTES_DATA_ROOT", str(WORK_ROOT)))
 PYTHON = sys.executable
-SERVER_VERSION = os.environ.get("LOCAL_MEETING_NOTES_VERSION", "1.2.0" if sys.platform == "darwin" else "1.2.1")
+SERVER_VERSION = product_version()
 DEV_EDITION = os.environ.get("LOCAL_MEETING_NOTES_EDITION") == "dev"
 WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 APP_NAME = "Local Meeting Notes"
