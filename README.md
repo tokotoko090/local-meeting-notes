@@ -2,7 +2,7 @@
 
 Windows / macOS向けのローカル議事録作成ツールです。
 
-一般配布版は [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest) から入手できます。共通リリースには Windows 用の EXE と Apple Silicon Mac 用の DMG が入ります。
+一般配布版は [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest) の「ダウンロード」から入手できます。Windows 版と Mac 版のうち、お使いの PC に合う方を選んでください。
 
 ## Mac版（Apple Silicon / macOS 15以降）
 
@@ -18,7 +18,7 @@ Mac の配布版は DMG を開き、`Local Meeting Notes.app` をアプリケー
 
 ## インストール方法
 
-1. 配布された `LocalMeetingNotesSetup-x.y.z.exe` を用意します。
+1. [最新リリース](https://github.com/tokotoko090/local-meeting-notes/releases/latest) の「Windows 版をダウンロード」からインストーラー（.exe）を保存します。
 2. ダウンロードしたインストーラーを実行します。
 3. インストールが終わると、デスクトップとスタートメニューに `Local Meeting Notes` のショートカットが作成されます。
 4. ショートカットから起動します。

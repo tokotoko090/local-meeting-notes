@@ -7,24 +7,48 @@ files=$(realpath "$2")
 [[ "$version" == "$(node -p "require('./package.json').version")" ]]
 [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && -n "$RELEASE_NOTES" ]]
 tag="v$version"
-mac="LocalMeetingNotes-macos-arm64-$version"
-assets=("LocalMeetingNotesSetup-$version.exe" "$mac.dmg" "$mac.zip" macos-update.json ffmpeg-9.1-windows-source.zip SHA256SUMS.txt)
+source "$(dirname "${BASH_SOURCE[0]}")/stable-asset-names.sh"
+assets=("$windows_installer" "$mac_installer" "$windows_legacy" "$mac_update_zip" macos-update.json ffmpeg-9.1-windows-source.zip SHA256SUMS.txt)
+labels=(
+  'Windows 用インストーラー (.exe)'
+  'Mac 用インストーラー・Apple シリコン (.dmg)'
+  'Windows のアプリ内更新用・互換ファイル (.exe)'
+  'Mac のアプリ内更新用 (.zip)'
+  'Mac の更新ファイルを確認するための情報 (.json)'
+  'FFmpeg のソースコード (.zip)'
+  'ダウンロードしたファイルの確認用 (SHA-256)'
+)
 release_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
 repo="repos/$GITHUB_REPOSITORY"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 notes="$scratch/release-notes.md"
-printf '%s\n' "$RELEASE_NOTES" > "$notes"
+cat > "$notes" <<EOF
+## ダウンロード
+
+- **[Windows 版をダウンロード]($release_url/$windows_installer)** — ダウンロードした .exe を実行してください。
+- **[Mac 版をダウンロード]($release_url/$mac_installer)** — Apple M1 以降・macOS 15 以降。ダウンロードした .dmg を開き、Local Meeting Notes を「アプリケーション」に入れてください。
+
+初めて使う方は、上のどちらか1つを選んでください。Assets 内の「アプリ内更新用」、ファイルの確認用、ソースコードは、通常のインストールには不要です。
+
+## このバージョンの変更点
+
+$RELEASE_NOTES
+EOF
 cat >> "$notes" <<'EOF'
 
-### 配布と検証
+<details>
+<summary>Mac の初回起動と検証について</summary>
 
-- Windows は EXE、Apple Silicon Mac は DMG を使用します。Mac が初めての場合や旧開発ビルドを使っていた場合は DMG から導入してください。
-- Mac 版はアドホック署名です。初回起動や更新後に、macOS の起動確認や録音権限の許可が必要な場合があります。
-- Mac の導入、アプリ内更新、再起動、データ保持は Apple Silicon CI で検証しました。実機での初回起動、録音権限、実音声と Metal/MLX は別途確認が必要です。
+旧開発ビルドを使っていた場合も、上の Mac 版からインストールしてください。Mac 版はアドホック署名です。初回起動や更新後に、macOS の起動確認や録音権限の許可が必要な場合があります。
+
+Mac のインストール、アプリ内更新、再起動、データの引き継ぎは Apple シリコンの CI で確認しました。実機での初回起動、録音権限、実際の音声入力、Metal/MLX は別途確認が必要です。
+
+</details>
 EOF
 (cd "$files" && sha256sum --check SHA256SUMS.txt)
-node scripts/sign-mac-update.cjs verify "$version" "$files/$mac.zip" "$files/macos-update.json"
+cmp -- "$files/$windows_installer" "$files/$windows_legacy"
+node scripts/sign-mac-update.cjs verify "$version" "$files/$mac_update_zip" "$files/macos-update.json"
 
 check_head() {
   [[ "$(gh api "$repo/git/ref/heads/master" --jq '.object.sha')" == "$GITHUB_SHA" ]]
@@ -60,10 +84,15 @@ if [[ "$draft" == '[]' ]]; then
   draft=$(find_release)
 fi
 draft_id=$(jq -er --arg sha "$GITHUB_SHA" 'select(length == 1 and .[0].draft and .[0].target_commitish == $sha) | .[0].id' <<<"$draft")
-seen=$(jq -r '.[0].assets[].name' <<<"$draft")
-for asset in "${assets[@]}"; do
-  if ! grep -Fxq "$asset" <<<"$seen"; then
-    gh release upload "$tag" "$files/$asset" --repo "$GITHUB_REPOSITORY"
+for i in "${!assets[@]}"; do
+  asset=${assets[i]}
+  label=${labels[i]}
+  asset_id=$(jq -r --arg name "$asset" '.[0].assets[] | select(.name == $name) | .id' <<<"$draft")
+  if [[ -z "$asset_id" ]]; then
+    gh release upload "$tag" "$files/$asset#$label" --repo "$GITHUB_REPOSITORY"
+  elif ! jq -e --argjson id "$asset_id" --arg label "$label" \
+    '.[0].assets[] | select(.id == $id) | .label == $label' <<<"$draft" >/dev/null; then
+    gh api --method PATCH "$repo/releases/assets/$asset_id" -f "label=$label" --silent
   fi
 done
 
@@ -71,11 +100,12 @@ gh api "$repo/releases/$draft_id" > "$scratch/draft.json"
 jq -e --arg sha "$GITHUB_SHA" '.draft and .target_commitish == $sha' "$scratch/draft.json" >/dev/null
 diff <(printf '%s\n' "${assets[@]}" | sort) <(jq -r '.assets[].name' "$scratch/draft.json" | sort)
 mkdir "$scratch/downloaded"
-for asset in "${assets[@]}"; do
+for i in "${!assets[@]}"; do
+  asset=${assets[i]}
   digest=$(sha256sum "$files/$asset" | cut -d ' ' -f 1)
   size=$(wc -c < "$files/$asset")
-  jq -e --arg name "$asset" --arg digest "sha256:$digest" --argjson size "$size" \
-    '.assets[] | select(.name == $name) | .size == $size and .digest == $digest' "$scratch/draft.json" >/dev/null
+  jq -e --arg name "$asset" --arg label "${labels[i]}" --arg digest "sha256:$digest" --argjson size "$size" \
+    '.assets[] | select(.name == $name) | .label == $label and .size == $size and .digest == $digest' "$scratch/draft.json" >/dev/null
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$scratch/downloaded"
   cmp -- "$files/$asset" "$scratch/downloaded/$asset"
 done

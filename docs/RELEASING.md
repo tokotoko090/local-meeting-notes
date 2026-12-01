@@ -22,11 +22,13 @@ Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac 
 ## Windows・macOS の共通リリース
 
 1. `package.json` と `package-lock.json` の共通バージョンを上げ、リリース対象の変更を `master` に統合します。両 OS の配布物は同じコミットから作ります。
-2. GitHub Actions の `Windows・macOS 正式リリース` を `master` で実行します。`prepare` は検証済みの配布物を Actions にまとめます。正式公開の指示があったときは `publish` を選び、バージョンと日本語のリリースノートを入力します。どちらも同じ Windows と Apple Silicon CI を使い、失敗したら公開を保留します。
-3. `publish` は一つの `vX.Y.Z` ドラフトに Windows の EXE、Mac の DMG と更新 ZIP、`macos-update.json`、FFmpeg の対応ソース ZIP、`SHA256SUMS.txt` をそろえます。ドラフトから再取得し、GitHub のサイズと SHA-256、ビルド元コミットを照合して Latest にします。Windows の EXE 名を保つため、v1.0.0 の更新経路も使えます。
+2. GitHub Actions の `Windows・macOS 正式リリース` を `master` で実行します。`prepare` は検証済みの配布物を Actions にまとめます。正式公開の指示があったときは `publish` を選び、バージョンと、利用者向けの変更点を日本語で入力します。ダウンロードリンクと補足はスクリプトが付けます。どちらも同じ Windows と Apple Silicon CI を使い、失敗したら公開を保留します。
+3. `publish` は一つの `vX.Y.Z` ドラフトにインストーラーと更新用ファイルをそろえ、Assets に用途別の表示名を付けます。再開したドラフトでも表示名を照合します。ドラフトから配布ファイルを再取得し、GitHub のサイズと SHA-256、ビルド元コミットを照合して Latest にします。
 4. 公開後は GitHub Latest と公開 URL のファイルを照合します。実機で確認できた項目をリリースノートに記します。Mac の初回から、更新の検証には Apple Silicon CI を使えます。ダウンロード後の初回起動、実機の録音権限、Metal/MLX は CI の更新検証に含まれません。修正を再公開する場合は新しいバージョンを作ります。
 
 検証用ファイル、音声、設定、キャッシュはローカルに保管します。配布物と日本語のリリースノートだけを公開します。
+
+v1.2.2 の次のリリースから、手動ダウンロードのファイル名は Windows が `LocalMeetingNotes-Windows-Setup-x.y.z.exe`、Mac が `LocalMeetingNotes-Mac-AppleSilicon-x.y.z.dmg` です。Windows の旧版のアプリ内更新には同じ EXE を従来の `LocalMeetingNotesSetup-x.y.z.exe` でも添付します。Mac の更新用 ZIP と署名付き `macos-update.json` は従来のファイル名を使います。FFmpeg の対応ソース ZIP と `SHA256SUMS.txt` も添付します。
 
 ## 開発環境のない Windows での検証
 
