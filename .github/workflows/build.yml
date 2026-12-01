@@ -4,6 +4,11 @@ on:
   push:
     branches: [master, 'codex/**']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      mac_update_public_key:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -86,12 +91,29 @@ jobs:
           LMN_CI_NO_METAL=1 PYTHON=python bash scripts/setup-mac.sh
       - run: .venv-mlx/bin/python -m unittest discover -s tests -v
       - run: node --test tests/updater.test.cjs
+      - name: 更新検証用の一時鍵を用意
+        env:
+          RELEASE_MAC_PUBLIC_KEY: '${{ inputs.mac_update_public_key }}'
+        run: |
+          node - <<'NODE'
+          const { generateKeyPairSync } = require('node:crypto');
+          const { appendFileSync, writeFileSync } = require('node:fs');
+          const path = require('node:path');
+          const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+          const file = path.join(process.env.RUNNER_TEMP, 'lmn-test-ed25519.pem');
+          writeFileSync(file, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600, flag: 'wx' });
+          const key = process.env.RELEASE_MAC_PUBLIC_KEY || publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+          appendFileSync(process.env.GITHUB_ENV, 'LMN_MAC_UPDATE_PUBLIC_KEY=' + key + '\nLMN_MAC_TEST_PRIVATE_KEY=' + file + '\n');
+          NODE
       - run: npm run build:mac
+      - name: DMG 導入、署名付き自動更新、再起動、データ保持
+        run: node scripts/verify-mac-update.cjs
       - run: npm run build:mac -- --dev
       - run: |
           for app in release/*/*.app; do
             codesign --verify --strict --deep "$app"
             /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+            "$app/Contents/Resources/vendor/MeetingAudio" self-test "$(mktemp -d)"
           done
           mount_dir="$(mktemp -d)"
           trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir"' EXIT

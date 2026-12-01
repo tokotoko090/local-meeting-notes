@@ -44,6 +44,7 @@ const macUpdatePublicKey = !channel.dev && process.env.LMN_MAC_UPDATE_PUBLIC_KEY
     // Modern macOS uses the layered asset; macOS 15 uses the ICNS fallback.
     fs.copyFileSync(path.join(iconOutput, 'Assets.car'), path.join(resources, 'Assets.car'));
     fs.copyFileSync(path.join(iconOutput, 'AppIcon.icns'), path.join(resources, 'AppIcon.icns'));
+    fs.copyFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(resources, 'THIRD_PARTY_NOTICES.md'));
     fs.cpSync(path.join(root, 'build/mac-backend/LocalMeetingNotesBackend'), path.join(resources, 'backend'), { recursive: true, verbatimSymlinks: true });
     fs.cpSync(path.join(root, 'dist'), path.join(resources, 'dist'), { recursive: true });
     fs.mkdirSync(path.join(resources, 'vendor'), { recursive: true });
