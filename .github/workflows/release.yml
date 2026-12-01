@@ -1,0 +1,119 @@
+name: Windows・macOS 正式リリース
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: package.json と一致するバージョン番号
+        required: true
+        type: string
+      mode:
+        description: 配布物の準備または GitHub Release の正式公開
+        type: choice
+        options: [prepare, publish]
+        default: prepare
+      notes:
+        description: リリースノート（publish の場合に必須）
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: '${{ inputs.version }}'
+      MODE: '${{ inputs.mode }}'
+      NOTES: '${{ inputs.notes }}'
+      LMN_MAC_UPDATE_PUBLIC_KEY: '${{ vars.LMN_MAC_UPDATE_PUBLIC_KEY }}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          test "$GITHUB_REF" = refs/heads/master
+          if [[ "$MODE" == publish ]]; then test -n "$NOTES"; fi
+          node - <<'NODE'
+          const { version } = require('./package.json');
+          const lock = require('./package-lock.json');
+          if (!/^\d+\.\d+\.\d+$/.test(version) || process.env.VERSION !== version ||
+              lock.version !== version || lock.packages[''].version !== version) {
+            throw new Error('The requested version must match package.json and package-lock.json');
+          }
+          require('./electron/mac-update.cjs').parseMacUpdateKey(process.env.LMN_MAC_UPDATE_PUBLIC_KEY);
+          NODE
+
+  build:
+    needs: preflight
+    uses: ./.github/workflows/build.yml
+    with:
+      mac_update_public_key: '${{ vars.LMN_MAC_UPDATE_PUBLIC_KEY }}'
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: stable-release
+    env:
+      VERSION: '${{ inputs.version }}'
+      LMN_MAC_UPDATE_PUBLIC_KEY: '${{ vars.LMN_MAC_UPDATE_PUBLIC_KEY }}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*'
+          path: release-input
+      - name: 両 OS の成果物と署名の組み立て
+        env:
+          RELEASE_KEY: '${{ secrets.LMN_MAC_UPDATE_PRIVATE_KEY }}'
+        run: |
+          test -n "$RELEASE_KEY"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/lmn-release-key.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$key"
+          unset RELEASE_KEY
+          bash scripts/assemble-stable.sh "$VERSION" release-input release-out "$key"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-release
+          path: release-out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.mode == 'publish'
+    needs: assemble
+    runs-on: ubuntu-24.04
+    environment: stable-release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: '${{ github.token }}'
+      VERSION: '${{ inputs.version }}'
+      RELEASE_NOTES: '${{ inputs.notes }}'
+      LMN_MAC_UPDATE_PUBLIC_KEY: '${{ vars.LMN_MAC_UPDATE_PUBLIC_KEY }}'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: stable-release
+          path: release-out
+      - name: ドラフトを再取得して照合後に公開
+        run: bash scripts/publish-stable.sh "$VERSION" release-out

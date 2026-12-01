@@ -27,6 +27,7 @@ audio.write_text(source.replace("\nimport av\n", "\n").replace(anchor, "    impo
 
 datas = [
     ("dist", "dist"),
+    ("package.json", "build-metadata"),
 ]
 
 # NSIS installs ffmpeg beside the executable, outside PyInstaller's temporary tree.

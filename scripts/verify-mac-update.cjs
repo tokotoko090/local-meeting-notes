@@ -120,6 +120,26 @@ async function verifyAudio(backend, root, env) {
   console.log('PASS packaged 48 kHz audio conversion without development tools');
 }
 
+async function verifyWorkerRejectsTampering(bundle, archive, directory) {
+  const state = path.join(directory, 'invalid-update');
+  const workerDir = path.join(state, 'mac-worker-validation');
+  await fs.mkdir(workerDir, { recursive: true });
+  const helper = path.join(workerDir, 'MeetingUpdate');
+  await fs.copyFile(path.join(bundle, 'Contents/Resources/vendor/MeetingUpdate'), helper);
+  await fs.chmod(helper, 0o700);
+  const bad = path.join(state, 'update.zip');
+  const expected = Buffer.from('original');
+  await fs.writeFile(bad, 'modified');
+  const previous = await sha(archive);
+  const digest = createHash('sha256').update(expected).digest('hex');
+  const exitedPid = '2000000000';
+  await assert.rejects(exec(helper, [bad, digest, String(expected.length), version, bundle, exitedPid, exitedPid, 'adhoc']),
+    /Mac update SHA-256 mismatch/);
+  assert.equal(await sha(archive), previous);
+  assert.match(await fs.readFile(path.join(state, 'update-error.txt'), 'utf8'), /Mac update SHA-256 mismatch/);
+  console.log('PASS update worker rejected altered bytes and preserved the installed Mac app');
+}
+
 async function installedHealth(log, offset) {
   const lines = (await fs.readFile(log, 'utf8').catch(() => '')).slice(offset).split('\n');
   const ready = lines.findLast(line => line.includes('"server_ready"'));
@@ -187,6 +207,7 @@ async function main() {
     await fs.writeFile(fixturePath, JSON.stringify({ zip, release, manifest, check }));
     await stageOldApp(bundle, archive, directory, key);
     assert.notEqual(await sha(archive), installedHash);
+    await verifyWorkerRejectsTampering(bundle, archive, directory);
     const exit = start();
     exit.catch(() => {});
     await poll(async () => {

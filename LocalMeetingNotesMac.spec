@@ -5,7 +5,7 @@ import sys
 import sysconfig
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 
-datas = []
+datas = [('package.json', 'build-metadata')]
 binaries = []
 for distribution in distributions():
     name = distribution.metadata['Name']

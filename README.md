@@ -2,13 +2,13 @@
 
 Windows / macOS向けのローカル議事録作成ツールです。
 
-Windows の一般配布版は [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest) から入手できます。
+一般配布版は [GitHub Releases](https://github.com/tokotoko090/local-meeting-notes/releases/latest) から入手できます。共通リリースには Windows 用の EXE と Apple Silicon Mac 用の DMG が入ります。
 
 ## Mac版（Apple Silicon / macOS 15以降）
 
-Mac版は `npm run build:mac` で作成した `Local Meeting Notes.app` をFinderから起動します。追加の音声ドライバーは不要です。初回録音時にマイクと画面収録・システムオーディオを許可してください。macOSの共有選択画面が出た場合はディスプレイを選択します。映像は保存しません。
+Mac の配布版は DMG を開き、`Local Meeting Notes.app` をアプリケーションフォルダに入れてから起動します。初回録音時にマイクと画面収録・システムオーディオを許可してください。macOS の共有選択画面が出た場合はディスプレイを選択します。映像は保存しません。Dev のビルドと配布版の更新は [開発と正式リリース](docs/RELEASING.md) を参照してください。
 
-標準保存先は `~/Documents/Local Meeting Notes`。初回のモデル取得にはネット接続が必要で、取得済みモデルはオフラインで利用できます。文字起こしには MLX Whisper と Apple Silicon の GPU を使います。Mac 版は現在、開発ビルドを利用できます。
+標準保存先は `~/Documents/Local Meeting Notes`。初回のモデル取得にはネット接続が必要で、取得済みモデルはオフラインで利用できます。文字起こしには MLX Whisper と Apple Silicon の GPU を使います。
 
 モデルは `base`（軽量・高速）、`small`（速度と精度のバランス）、`medium`（精度重視）、`large-v3`（高精度・メモリ消費大）、`large-v3-turbo`（高精度と速度のバランス）の5種類です。初期値は `large-v3-turbo`。選択したモデルだけを初回に取得します。Mac版には処理デバイスの選択欄はありません。メモリ不足の場合は録音を保持したまま、小さいモデルで再実行できます。
 
@@ -189,7 +189,7 @@ npm.cmd run build:windows
 release\LocalMeetingNotesSetup-x.y.z.exe
 ```
 
-Dev はオレンジ色のアイコンとアプリ名で識別できます。録音と設定の移行、Mac での作業、OS ごとの公開手順は [開発と正式リリース](docs/RELEASING.md) を参照してください。
+Dev はオレンジ色のアイコンとアプリ名で識別できます。録音と設定の移行、別の OS へ作業を引き継ぐ手順、共通リリースは [開発と正式リリース](docs/RELEASING.md) を参照してください。
 
 ## プライバシーと同意
 
