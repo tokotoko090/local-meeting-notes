@@ -1,5 +1,6 @@
 // Windows only. Uses the engine smoke profile model or downloads it with --download.
 // Explicit --record uses real mic and loopback for ~3 s. Artifacts stay in ignored .validation.
+// --setup runs setup, transcription and restart without audio hardware. Add --stable for Stable.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -11,7 +12,10 @@ const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 const root = path.resolve(__dirname, '..');
+const stable = process.argv.includes('--stable');
+const record = process.argv.includes('--record');
 const exe = process.env.LMN_TEST_EXE ? path.resolve(process.env.LMN_TEST_EXE)
+  : stable ? path.join(root, 'src-tauri', 'target', 'stable', 'LocalMeetingNotes.exe')
   : path.join(root, 'rust-dev', 'LocalMeetingNotesDev.exe');
 const validation = path.join(root, '.validation');
 const model = path.join(validation, 'engine-smoke', 'profile', 'rust-models', 'ggml-base.bin');
@@ -40,7 +44,7 @@ async function localPort() {
 // Limit DevTools to the WebView2 instance started for this test.
 async function connect(port, child) {
   const target = await waitFor('Tauri webview', async () => {
-    if (child.exitCode !== null) throw Error('Test app exited. Close any running Rust Dev instance first.');
+    if (child.exitCode !== null) throw Error('Test app exited. Close the running instance of this edition first.');
     const pages = await fetch('http://127.0.0.1:' + port + '/json/list', {
       signal: AbortSignal.timeout(1000), redirect: 'error',
     }).then(res => res.json()).catch(() => []);
@@ -244,20 +248,7 @@ async function exercise(web, run, profile, sample, split) {
   await wait('both audio meters', () => evaluate(() => document.querySelectorAll('.meter').length === 2));
   await screenshot('ready');
   assert.equal(fs.readdirSync(output).length, 0, 'Preview wrote a recording');
-  await evaluate(() => {
-    const toggle = document.querySelector('input[role=switch]');
-    if (toggle.checked) toggle.click();
-  });
-  assert.equal(await evaluate(() => document.querySelector('input[role=switch]').checked), false);
-  await button('録音を開始');
-  await button('録音を停止', false);
-  const start = Date.now();
-  await sleep(1200);
-  await screenshot('recording');
-  await sleep(Math.max(0, 3000 - (Date.now() - start)));
-  await button('録音を停止');
-  await button('次の録音へ');
-  checkRecording(output);
+  if (record) await exerciseRecording(web, run, output);
   await open(sample);
   await button('文字起こしを開始');
   const prompt = await wait('transcription and prompt', promptText, 120000);
@@ -279,6 +270,30 @@ async function exercise(web, run, profile, sample, split) {
     document.querySelector('textarea[aria-label="文字起こし"]')?.value).then(v => v === transcript));
   console.log('PASS Japanese saved audio, transcript and prompt editing');
   await button('次の録音へ');
+  await exerciseSplit(web, run, split);
+}
+
+async function exerciseRecording(web, run, output) {
+  const { evaluate } = web;
+  const { button, screenshot } = controls(web, run);
+  await evaluate(() => {
+    const toggle = document.querySelector('input[role=switch]');
+    if (toggle.checked) toggle.click();
+  });
+  assert.equal(await evaluate(() => document.querySelector('input[role=switch]').checked), false);
+  await button('録音を開始');
+  await button('録音を停止', false);
+  const start = Date.now();
+  await sleep(1200);
+  await screenshot('recording');
+  await sleep(Math.max(0, 3000 - (Date.now() - start)));
+  await button('録音を停止');
+  await button('次の録音へ');
+  checkRecording(output);
+}
+
+async function exerciseSplit(web, run, split) {
+  const { wait, button, field, open, promptText } = controls(web, run);
   await open(split);
   await button('文字起こしを開始');
   const joined = await wait('split recording transcript', promptText, 120000);
@@ -361,10 +376,11 @@ function cleanTestAudio(profile) {
 
 async function main() {
   assert.equal(process.platform, 'win32');
-  assert.equal(process.argv[2], '--record', 'Pass --record to permit three seconds of mic + loopback capture');
+  assert.notEqual(record, process.argv.includes('--setup'), 'Use either --setup or --record for three seconds of mic + loopback capture');
   const download = process.argv.includes('--download');
   if (!download) assert.equal(fs.statSync(model).size, 147951465);
   assert.ok(fs.readFileSync(exe).includes('.lmn-test'), 'Build with isolated profile support first');
+  fs.mkdirSync(validation, { recursive: true });
   const run = fs.mkdtempSync(path.join(validation, 'rust-ui-'));
   const profile = path.join(run, 'profile');
   const sample = path.join(run, 'テスト 音声');
@@ -391,13 +407,21 @@ async function launch(run, profile, exerciseApp) {
   const port = await localPort();
   const child = spawn(exe, ['--test-profile', profile], {
     cwd: path.dirname(exe), windowsHide: true, stdio: 'ignore',
-    env: { ...process.env, LMN_TEST_SPLIT_FRAMES: String(rate), WEBVIEW2_USER_DATA_FOLDER: path.join(run, 'webview'),
+    env: { ...process.env, LMN_TEST_SPLIT_FRAMES: String(rate), LMN_TEST_NO_PREVIEW: record ? '0' : '1',
+      WEBVIEW2_USER_DATA_FOLDER: path.join(run, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port },
   });
   const exit = once(child, 'exit');
   let web;
   try {
     web = await connect(port, child);
+    const badge = await waitFor('edition badge', () => web.evaluate(() => {
+      const node = document.querySelector('.brand small');
+      return node && { edition: node.textContent, version: node.title };
+    }));
+    assert.equal(badge.edition, stable ? 'STABLE' : 'DEV');
+    assert.equal(badge.version, 'バージョン ' + json(path.join(root, 'package.json')).version);
+    console.log('PASS edition and version', badge);
     await exerciseApp(web);
     await web.evaluate(() => window.dispatchEvent(new Event('lmn-close'))).catch(() => {});
     await waitFor('normal application exit', async () => {

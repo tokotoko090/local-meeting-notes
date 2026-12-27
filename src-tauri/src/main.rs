@@ -3,6 +3,8 @@ mod audio;
 mod data;
 mod engine;
 mod parts;
+#[cfg(feature = "stable")]
+mod update;
 use data::Settings;
 use serde_json::{json, Value};
 use std::{
@@ -17,6 +19,10 @@ type Result<T = ()> = std::result::Result<T, String>;
 type Shared = Arc<App>;
 
 struct App {
+    #[cfg(feature = "stable")]
+    update: std::sync::OnceLock<Result<Option<update::Prepared>>>,
+    #[cfg(feature = "stable")]
+    attempted_update: std::sync::atomic::AtomicBool,
     root: PathBuf,
     resources: PathBuf,
     inner: Mutex<Inner>,
@@ -121,6 +127,10 @@ impl App {
             system: vec![],
         });
         Ok(Arc::new(Self {
+            #[cfg(feature = "stable")]
+            update: std::sync::OnceLock::new(),
+            #[cfg(feature = "stable")]
+            attempted_update: Default::default(),
             root,
             resources,
             inner: Mutex::new(Inner {
@@ -313,6 +323,20 @@ impl App {
 
 #[tauri::command]
 async fn status(app: State<'_, Shared>) -> Result<Value> {
+    #[cfg(feature = "stable")]
+    let (version, error) = match app.update.get() {
+        Some(Ok(Some(p)))
+            if !app
+                .attempted_update
+                .load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            (Some(&p.version), None)
+        }
+        Some(Err(e)) => (None, Some(e)),
+        _ => (None, None),
+    };
+    #[cfg(not(feature = "stable"))]
+    let (version, error) = (None::<String>, None::<String>);
     let s = app.lock();
     let levels = s
         .recording
@@ -327,6 +351,8 @@ async fn status(app: State<'_, Shared>) -> Result<Value> {
         });
     Ok(
         json!({"settings":s.settings,"default_template":data::default_template(),
+        "stable":cfg!(feature="stable"),"version":env!("CARGO_PKG_VERSION"),
+        "updateVersion":version,"updateError":error,
         "ready":!s.device.is_empty(),"device":s.device,"devices":s.devices,
         "phase":s.phase,"progress":s.progress,"error":s.error,"monitoring":s.preview.is_some(),
         "levels":levels,"elapsed":s.recording.as_ref().map(|r|r.started.elapsed().as_secs()).unwrap_or(0),
@@ -354,6 +380,11 @@ async fn save_settings(app: State<'_, Shared>, settings: Settings) -> Result {
 }
 #[tauri::command]
 async fn monitor(app: State<'_, Shared>, mic: String, system: String) -> Result {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--test-profile"))
+        && std::env::var("LMN_TEST_NO_PREVIEW").as_deref() == Ok("1")
+    {
+        return Ok(());
+    }
     let mut s = app.lock();
     s.available()?;
     let selection = Some((mic, system));
@@ -490,12 +521,24 @@ fn minimize(window: tauri::Window) -> Result {
     window.minimize().map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn exit_app(window: tauri::Window, app: State<Shared>) -> Result {
+async fn exit_app(window: tauri::Window, app: State<'_, Shared>) -> Result {
     let mut s = app.lock();
     s.idle()?;
+    #[cfg(feature = "stable")]
+    if let Some(Ok(Some(p))) = app.update.get() {
+        if !app
+            .attempted_update
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            p.launch().map_err(|e| {
+                format!("更新を開始できませんでした。もう一度閉じると更新せずに終了します。{e}")
+            })?;
+        }
+    }
     s.pause();
     drop(s);
-    window.destroy().map_err(|e| e.to_string())
+    window.app_handle().exit(0);
+    Ok(())
 }
 
 fn profile(default: PathBuf) -> std::io::Result<PathBuf> {
@@ -519,11 +562,52 @@ fn main() {
             }
         }))
         .setup(|app| {
-            let root = profile(app.path().local_data_dir()?.join("LocalMeetingNotesDev"))?;
+            let stable = cfg!(feature = "stable");
+            #[cfg(target_os = "macos")]
+            let default = app
+                .path()
+                .home_dir()?
+                .join("Library/Application Support")
+                .join(if stable {
+                    "Local Meeting Notes"
+                } else {
+                    "Local Meeting Notes (Dev)"
+                });
+            #[cfg(not(target_os = "macos"))]
+            let default = app.path().local_data_dir()?.join(if stable {
+                "LocalMeetingNotes"
+            } else {
+                "LocalMeetingNotesDev"
+            });
+            let root = profile(default)?;
+            #[cfg(feature = "stable")]
+            if update::applying(&root) {
+                app.handle().exit(0);
+                return Ok(());
+            }
             let resources = app.path().resource_dir()?.join("resources");
             let state = App::new(root, resources).map_err(std::io::Error::other)?;
             app.manage(state.clone());
             let win = app.get_webview_window("main").unwrap();
+            #[cfg(feature = "stable")]
+            if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--test-profile"))
+                && update::enabled(&state.root)
+            {
+                let updater = state.clone();
+                let view = win.clone();
+                thread::spawn(move || {
+                    let result = update::prepare(&updater.root).and_then(|candidate| {
+                        if candidate.is_none() && update::previous_failure(&updater.root) {
+                            return Err(
+                                "前回の更新に失敗しました。現在のバージョンで続行します。".into()
+                            );
+                        }
+                        Ok(candidate)
+                    });
+                    let _ = updater.update.set(result);
+                    let _ = view.eval("window.dispatchEvent(new Event('lmn-update'))");
+                });
+            }
             // WebView timers can be suspended when minimized. Own audio lifetime on the native side.
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_millis(200));
@@ -572,7 +656,7 @@ fn main() {
             exit_app
         ])
         .run(tauri::generate_context!())
-        .expect("Local Meeting Notes Dev");
+        .expect("Local Meeting Notes");
 }
 
 #[cfg(test)]

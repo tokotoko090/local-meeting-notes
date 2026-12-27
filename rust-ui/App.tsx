@@ -51,6 +51,14 @@ export default function App() {
   // change independently of a command (including during transcription).
   const waitingForUser = status?.phase === "confirming" || (status?.phase === "idle" && !!status.meeting);
   useEffect(() => {
+    // Results stop polling, but a background download may still complete.
+    function refreshUpdate() {
+      if (!working.current) void sync();
+    }
+    window.addEventListener("lmn-update", refreshUpdate);
+    return () => window.removeEventListener("lmn-update", refreshUpdate);
+  }, []);
+  useEffect(() => {
     if (waitingForUser && !connectionError) return;
     let done = false;
     let timer: number;
@@ -81,6 +89,9 @@ export default function App() {
   }
 
   const s = status;
+  useEffect(() => {
+    if (s) document.title = s.stable ? "Local Meeting Notes" : "Local Meeting Notes (Dev)";
+  }, [s?.stable]);
   const busy = !!s && s.phase !== "idle";
   const recording = s?.phase === "recording";
   const confirming = s?.phase === "confirming";
@@ -128,7 +139,7 @@ export default function App() {
         ask({title: recording ? "録音中です" : "処理中です",
           text: recording ? "録音を停止して保存してから終了してください。最小化すると録音を続けられます。" : "処理が終わってから終了してください。最小化しても処理は続きます。",
           action: "最小化", accept: () => void api.minimize().catch(err => fail(String(err)))});
-      } else guard(() => void api.close().catch(err => fail(String(err))));
+      } else guard(() => void run(api.close));
     }
     window.addEventListener("lmn-close", close);
     return () => window.removeEventListener("lmn-close", close);
@@ -178,7 +189,10 @@ export default function App() {
   const locked = pending || busy || !!connectionError;
   return <div className="app">
     <header>
-      <div className="brand"><img src={icon} alt="" width="35" height="35" />Local Meeting Notes<small>DEV</small></div>
+      <div className="brand">
+        <img src={icon} alt="" width="35" height="35" />Local Meeting Notes
+        {s && <small title={`バージョン ${s.version}`}>{s.stable ? "STABLE" : "DEV"}</small>}
+      </div>
       {s?.ready && <nav aria-label="メインメニュー">
         {page === "record" && !meeting ?
           <button className="quiet" onClick={() => go("saved")} disabled={locked}><FolderOpen size={17} />保存済み音声</button> :
@@ -189,6 +203,10 @@ export default function App() {
       </nav>}
     </header>
     <main>
+      {s?.stable && config && !busy && s.updateError && <details className="warning update-error">
+        <summary>アプリを更新できませんでした。次回の起動時に再確認します。</summary>
+        <p>{s.updateError}</p>
+      </details>}
       {message && <div role="alert" className="alert">
         <AlertCircle size={18} /><span>{message}</span>
         {!connectionError && !(meeting && s?.error) && <button className="quiet" aria-label="エラーを閉じる"
@@ -228,7 +246,9 @@ export default function App() {
           })} />}
     </main>
     <footer>
-      <span><LockKeyhole size={13} />音声はこのPC内で処理・保存</span>
+      {s?.stable && s.updateVersion
+        ? <span className="update-ready" role="status"><CheckCircle2 size={14} />終了時に v{s.updateVersion.replace(/^v/, "")} に更新します</span>
+        : <span><LockKeyhole size={13} />音声はこのPC内で処理・保存</span>}
       {s?.ready && <span title={s.settings.output_root}>{s.device.toUpperCase()}
         <button className="quiet" disabled={pending} onClick={() => void run(() => api.reveal(s.settings.output_root))}>
           <FolderOpen size={14} />保存先を開く
