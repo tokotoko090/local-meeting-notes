@@ -27,9 +27,11 @@ function Source({ kind, status, select, value, locked }: {
   const label = kind === "mic" ? "マイク" : "PC音声";
   const Icon = kind === "mic" ? Mic : MonitorSpeaker;
   const options = status.devices[kind];
+  const systemMix = status.mac && kind === "system" && options.length === 1;
+  const defaultLabel = status.mac ? "Macの既定のデバイス" : "Windowsの既定のデバイス";
   const missing = !options.length || (value && !options.includes(value));
   const level = status.levels[kind];
-  // The Windows worker already maps −60…0 dBFS to 0…1.
+  // The capture worker already maps −60…0 dBFS to 0…1.
   const volume = Math.max(0, Math.min(100, level * 100));
   const display = volume === 0 ? "−∞" : Math.round(level * 60 - 60);
   return <div className="source">
@@ -40,13 +42,13 @@ function Source({ kind, status, select, value, locked }: {
     </div>
     <div className="meter" aria-hidden="true"><div style={{ clipPath: `inset(0 ${100-volume}% 0 0)` }} /></div>
     <div className="select">
-      <select id={kind} title={value || "Windowsの既定のデバイス"} value={value} disabled={locked}
+      <select id={kind} title={systemMix ? options[0] : value || defaultLabel} value={value} disabled={locked || systemMix}
         onChange={event => select(kind, event.target.value)}>
-        <option value="">{options.length ? "システムの既定" : "デバイス未接続"}</option>
+        <option value="">{systemMix ? options[0] : options.length ? "システムの既定" : "デバイス未接続"}</option>
         {missing && value && <option value={value}>未接続・{value}</option>}
-        {options.map((name, i) => <option value={name} key={i}>{name}</option>)}
+        {!systemMix && options.map((name, i) => <option value={name} key={i}>{name}</option>)}
       </select>
-      <ChevronDown size={14} />
+      {!systemMix && <ChevronDown size={14} />}
     </div>
   </div>;
 }
@@ -65,6 +67,9 @@ export default function Recorder(p: Props) {
         {pending ? "処理中…" : recording ? "録音を停止" : "録音を開始"}
       </button>
       <p className="hint">{recording ? "最小化しても録音は続きます。音声は3時間ごとに分割して保存します。" : "録音前に参加者の同意を確認してください。"}</p>
+      {s.mac && !recording && !s.monitoring && !missing && <p className="hint">
+        「録音を開始」を押し、Macの案内に沿ってマイクの使用と画面共有を許可してください。映像は保存しません。
+      </p>}
     </div>
     <div className="console">
       <div className="inputs">

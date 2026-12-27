@@ -114,18 +114,30 @@ fn existing_settings(root: &Path) -> Result<Map<String, Value>> {
     }
 }
 
+#[cfg(target_os="macos")]
+const MODELS: &[&str] = &["base","small","medium","large-v3","large-v3-turbo"];
+#[cfg(target_os="macos")]
+const DEVICES: &[&str] = &["auto","cpu","metal"];
+#[cfg(not(target_os="macos"))]
 const MODELS: &[&str] = &["base", "small", "medium", "large-v3-turbo"];
+#[cfg(not(target_os="macos"))]
 const DEVICES: &[&str] = &["auto", "cpu", "cuda"];
 
 pub fn load(root: &Path) -> Result<Settings> {
     let saved = existing_settings(root)?;
     let field = |k: &str| saved.get(k).and_then(Value::as_str);
+    let mut default_output = root.join("output");
+    if cfg!(target_os="macos") && root.ends_with("Library/Application Support/Local Meeting Notes") {
+        if let Some(home) = root.ancestors().nth(3) {
+            default_output = home.join("Documents/Local Meeting Notes");
+        }
+    }
     let output = field("output_root")
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("output");
+        .map(|v|root.join(v)).unwrap_or(default_output);
     Ok(Settings {
-        output_root: root.join(output).to_string_lossy().into_owned(),
+        output_root: output.to_string_lossy().into_owned(),
         model: field("model")
             .filter(|s| MODELS.contains(s))
             .unwrap_or("large-v3-turbo")
@@ -428,7 +440,7 @@ mod tests {
         let mut s = load(root.path()).unwrap();
         assert_eq!(fs::read_to_string(&settings_path).unwrap(), old);
         assert_eq!(s.model, "medium");
-        assert_eq!(s.transcribe_device, "cuda");
+        assert_eq!(s.transcribe_device, if cfg!(target_os="macos") {"auto"} else {"cuda"});
         assert_eq!(s.prompt_template, "要約 🌸");
         let output = root.path().join("会議 音声");
         assert_eq!(Path::new(&s.output_root), output);
@@ -441,6 +453,21 @@ mod tests {
         s.prompt_template = " ".into();
         assert!(save(root.path(), &s).is_err());
         assert_eq!(load(root.path()).unwrap().prompt_template, "要約 🌸");
+    }
+
+    #[cfg(target_os="macos")]
+    #[test]
+    fn mac_profile_keeps_legacy_model_and_documents_without_rewriting_mlx() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("Library/Application Support/Local Meeting Notes");
+        fs::create_dir_all(&root).unwrap();
+        let old = r#"{"model":"large-v3","transcribe_device":"mlx"}"#;
+        fs::write(root.join("settings.json"),old).unwrap();
+        let s = load(&root).unwrap();
+        assert_eq!(s.model,"large-v3");
+        assert_eq!(s.transcribe_device,"auto");
+        assert_eq!(Path::new(&s.output_root),home.path().join("Documents/Local Meeting Notes"));
+        assert_eq!(fs::read_to_string(root.join("settings.json")).unwrap(),old);
     }
 
     #[test]
