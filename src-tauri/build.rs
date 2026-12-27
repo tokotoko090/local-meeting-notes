@@ -7,7 +7,7 @@ fn main() {
         let stable = serde_json::json!({
             "productName": "Local Meeting Notes",
             "identifier": "com.localmeetingnotes.desktop",
-            "bundle": {"icon": ["icons/stable.ico"]},
+            "bundle": {"icon": if cfg!(target_os = "macos") { ["../native/macos/AppIcon-preview.png"] } else { ["icons/stable.ico"] }},
             "app": {"windows": config["app"]["windows"]}
         });
         std::env::set_var("TAURI_CONFIG", stable.to_string());

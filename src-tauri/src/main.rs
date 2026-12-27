@@ -2,6 +2,9 @@
 mod audio;
 mod data;
 mod engine;
+#[cfg(target_os = "macos")]
+#[cfg(feature = "stable")]
+mod mac_update;
 mod parts;
 #[cfg(feature = "stable")]
 mod update;
@@ -91,7 +94,12 @@ impl Inner {
     fn start_preview(&mut self) -> Result {
         if !self.minimized && self.phase == Phase::Idle && self.preview.is_none() {
             if let Some((mic, system)) = &self.inputs {
-                self.preview = Some(audio::Session::start(mic, system, None)?);
+                match audio::Session::start(mic, system, None) {
+                    Ok(session) => self.preview = Some(session),
+                    #[cfg(target_os = "macos")]
+                    Err(e) if e == "permission_required" => (),
+                    Err(e) => return Err(e),
+                }
             }
         }
         Ok(())
@@ -112,7 +120,7 @@ fn check_setup(root: &Path, resources: &Path, s: &Settings) -> Option<String> {
     (v["model"] == s.model
         && v["device"] == s.transcribe_device
         && v["output"] == s.output_root
-        && matches!(mode, "cuda" | "cpu")
+        && matches!(mode, engine::GPU | "cpu")
         && engine::ready(resources, root, &s.model, mode)
         && data::check_output(s).is_ok())
     .then(|| mode.to_owned())
@@ -350,7 +358,7 @@ async fn status(app: State<'_, Shared>) -> Result<Value> {
             error: None,
         });
     Ok(
-        json!({"settings":s.settings,"default_template":data::default_template(),
+        json!({"mac":cfg!(target_os="macos"),"settings":s.settings,"default_template":data::default_template(),
         "stable":cfg!(feature="stable"),"version":env!("CARGO_PKG_VERSION"),
         "updateVersion":version,"updateError":error,
         "ready":!s.device.is_empty(),"device":s.device,"devices":s.devices,
@@ -499,16 +507,20 @@ async fn reveal(folder: String) -> Result {
     if !path.is_absolute() || !path.is_dir() {
         return Err("フォルダーが見つかりません。".into());
     }
-    std::process::Command::new(
+    #[cfg(not(target_os = "macos"))]
+    let mut command = std::process::Command::new(
         PathBuf::from(
             std::env::var_os("SystemRoot").ok_or("Windows フォルダーが見つかりません。")?,
         )
         .join("explorer.exe"),
-    )
-    .arg(path)
-    .spawn()
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    );
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("/usr/bin/open");
+    command
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn copy_text(text: String) -> Result {
@@ -714,8 +726,13 @@ mod tests {
         settings.model = "base".into();
         app.persist(&settings, "cpu").unwrap();
         assert!(check_setup(root, &resources, &settings).is_none());
-        fs::create_dir_all(resources.join("cpu")).unwrap();
-        fs::write(resources.join("cpu/whisper-cli.exe"), []).unwrap();
+        let binary = resources.join(if cfg!(target_os = "macos") {
+            "mac/whisper-cli"
+        } else {
+            "cpu/whisper-cli.exe"
+        });
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(binary, []).unwrap();
         fs::create_dir(root.join("rust-models")).unwrap();
         let model = fs::File::create(root.join("rust-models/ggml-base.bin")).unwrap();
         model.set_len(147951465).unwrap();

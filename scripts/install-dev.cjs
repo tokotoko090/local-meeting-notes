@@ -21,13 +21,22 @@ if (process.platform === 'win32') {
   const applications = path.join(os.homedir(), 'Applications');
   fs.mkdirSync(applications, { recursive: true });
   const target = path.join(applications, channel.name + '.app');
-  const staging = fs.mkdtempSync(path.join(applications, '.lmn-dev-'));
-  const previous = path.join(staging, 'previous.app');
-  const prepared = path.join(staging, 'prepared.app');
   // Close through the application itself so a busy capture cannot be interrupted.
   const lookup = spawnSync('/usr/bin/pgrep', ['-f', `${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/Contents/MacOS/`], { encoding: 'utf8' });
   if (lookup.status === 0) throw new Error('Dev app is open. Close it before reinstalling.');
+  if (lookup.status !== 1) throw lookup.error || new Error('Cannot check whether Dev is running.');
+  if (fs.existsSync(target)) {
+    const installed = spawnSync('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-',
+      path.join(target, 'Contents/Info.plist')], { encoding: 'utf8' });
+    if (fs.lstatSync(target).isSymbolicLink() || installed.status !== 0 || installed.stdout.trim() !== channel.id) {
+      throw new Error('The existing application is not a Local Meeting Notes Dev bundle.');
+    }
+  }
+  const staging = fs.mkdtempSync(path.join(applications, '.lmn-dev-'));
+  const previous = path.join(staging, 'previous.app');
+  const prepared = path.join(staging, 'prepared.app');
   run('/usr/bin/ditto', [app, prepared]);
+  run('/usr/bin/codesign', ['--verify', '--strict', '--deep', prepared]);
   if (fs.existsSync(target)) fs.renameSync(target, previous);
   try { fs.renameSync(prepared, target); }
   catch (error) {

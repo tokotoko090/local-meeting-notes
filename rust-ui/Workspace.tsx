@@ -18,6 +18,7 @@ export function PromptDialog({ title, text, action, cancel, accept }: {
 }
 
 const sizes: Record<string, string> = { "large-v3-turbo": "1.63 GB", medium: "1.54 GB", small: "488 MB", base: "148 MB" };
+const macSizes: Record<string, string> = { ...sizes, "large-v3": "3.10 GB" };
 
 function FolderField({ value, change, pick, disabled, label }: {
   value: string; change: (v: string) => void; pick: () => void; disabled: boolean; label: string;
@@ -37,16 +38,17 @@ export function Preferences({ status, prefs, edit, pending, pick, submit, cancel
   pick: () => void; submit: () => void; cancel: () => void;
 }) {
   const first = !status.ready;
+  const models = status.mac ? macSizes : sizes;
   const retest = first || prefs.model !== status.settings.model || prefs.transcribe_device !== status.settings.transcribe_device;
   return <section className="workspace">
     <h1>{first ? "初回セットアップ" : "設定"}</h1>
-    {first && <p>このPCで音声を文字起こしする準備をします。モデルの取得と動作確認が完了すると、録音を始められます。</p>}
+    {first && <p>この{status.mac ? "Mac" : "PC"}で音声を文字起こしする準備をします。モデルの取得と動作確認が完了すると、録音を始められます。</p>}
     <div className="console form">
       <div className="pair">
         <label>文字起こしモデル
           <span className="select">
             <select value={prefs.model} disabled={pending} onChange={e => edit({...prefs, model: e.target.value})}>
-              {Object.keys(sizes).map(model => <option key={model} value={model}>{model}</option>)}
+              {Object.keys(models).map(model => <option key={model} value={model}>{model}</option>)}
             </select>
             <ChevronDown size={15} />
           </span>
@@ -55,15 +57,15 @@ export function Preferences({ status, prefs, edit, pending, pick, submit, cancel
           <span className="select">
             <select value={prefs.transcribe_device} disabled={pending} onChange={e => edit({...prefs, transcribe_device: e.target.value})}>
               <option value="auto">自動（GPU優先）</option>
-              <option value="cuda">GPU（CUDA）</option>
+              {status.mac ? <option value="metal">GPU（Metal）</option> : <option value="cuda">GPU（CUDA）</option>}
               <option value="cpu">CPU</option>
             </select>
             <ChevronDown size={15} />
           </span>
         </label>
       </div>
-      {retest && <p className="hint">未取得の場合は約 {sizes[prefs.model]} をダウンロードし、テスト音声で動作を確認します。</p>}
-      {prefs.transcribe_device === "cuda" && <p className="hint">GPUが使えない場合にCPUへ切り替えるには、処理デバイスを「自動」にしてください。</p>}
+      {retest && <p className="hint">未取得の場合は約 {models[prefs.model]} をダウンロードし、テスト音声で動作を確認します。</p>}
+      {["cuda", "metal"].includes(prefs.transcribe_device) && <p className="hint">GPUが使えない場合にCPUへ切り替えるには、処理デバイスを「自動」にしてください。</p>}
       <FolderField value={prefs.output_root} change={v => edit({...prefs, output_root: v})} pick={pick}
         disabled={pending} label="録音の保存先" />
       {!first && <div className="prompt">

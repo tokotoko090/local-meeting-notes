@@ -21,3 +21,4 @@ src-tauri/resources/cpu/
 src-tauri/resources/gpu/
 rust-dist/
 rust-dev/
+src-tauri/resources/mac/
