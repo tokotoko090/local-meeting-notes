@@ -49,6 +49,17 @@ jobs:
           }
           require('./electron/mac-update.cjs').parseMacUpdateKey(process.env.LMN_MAC_UPDATE_PUBLIC_KEY);
           NODE
+          python3 - <<'PY'
+          import json, os, pathlib, tomllib
+          src = pathlib.Path('src-tauri')
+          version = os.environ['VERSION']
+          package = tomllib.loads((src / 'Cargo.toml').read_text())['package']
+          locked = tomllib.loads((src / 'Cargo.lock').read_text())['package']
+          tauri = json.loads((src / 'tauri.conf.json').read_text())
+          if (package['version'] != version or tauri['version'] != version or
+              [p['version'] for p in locked if p['name'] == package['name']] != [version]):
+              raise ValueError('Rust, Tauri and npm versions must match')
+          PY
 
   build:
     needs: preflight

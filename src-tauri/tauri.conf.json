@@ -1,0 +1,12 @@
+{
+  "productName":"Local Meeting Notes (Dev)",
+  "version":"1.3.0",
+  "identifier":"com.localmeetingnotes.desktop.dev.rust",
+  "build":{"frontendDist":"../rust-dist"},
+  "app":{
+    "withGlobalTauri":true,
+    "windows":[{"title":"Local Meeting Notes (Dev)","width":800,"height":710,"minWidth":490,"minHeight":565,"center":true}],
+    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; object-src 'none'; frame-src 'none'; base-uri 'none'"}
+  },
+  "bundle":{"active":false,"icon":["icons/icon.ico"]}
+}

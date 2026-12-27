@@ -1,0 +1,7 @@
+{
+  "identifier": "com.localmeetingnotes.desktop.dev",
+  "bundle": {
+    "icon": ["../native/macos/AppIcon-preview.png"],
+    "macOS": { "minimumSystemVersion": "15.0" }
+  }
+}

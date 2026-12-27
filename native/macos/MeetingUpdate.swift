@@ -64,35 +64,90 @@ private func bundleInfo(_ bundle: URL) throws -> [String: Any] {
     return dictionary
 }
 
+private struct Envelope: Decodable {
+    let payload: Data
+    let signature: Data
+}
+
+private struct Release: Decodable {
+    let schema: Int
+    let platform, arch, version, name, digest: String
+    let size: UInt64
+}
+
+private func verifyManifest(_ args: [String]) throws -> Release {
+    // RFC 8410 SubjectPublicKeyInfo header for Ed25519 with a 32-byte public key.
+    let header = Data([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00])
+    guard args[2].utf8.count <= 16 * 1024, let der = Data(base64Encoded: args[3]),
+          der.count == header.count + 32, der.starts(with: header) else {
+        throw UpdateError("Invalid Mac update verification key or manifest size.")
+    }
+    let key = try Curve25519.Signing.PublicKey(rawRepresentation: der.dropFirst(header.count))
+    let decoder = JSONDecoder()
+    let envelope = try decoder.decode(Envelope.self, from: Data(args[2].utf8))
+    guard envelope.signature.count == 64, key.isValidSignature(envelope.signature, for: envelope.payload) else {
+        throw UpdateError("Mac update signature could not be verified.")
+    }
+    let release = try decoder.decode(Release.self, from: envelope.payload)
+    guard release.schema == 1, release.platform == "darwin", release.arch == "arm64",
+          release.version.wholeMatch(of: try Regex("[0-9]+[.][0-9]+[.][0-9]+")) != nil,
+          release.version == args[4], release.name == "LocalMeetingNotes-macos-arm64-\(release.version).zip",
+          release.size > 0, release.size <= 1024 * 1024 * 1024, release.size == UInt64(args[5]),
+          release.digest.wholeMatch(of: try Regex("sha256:[0-9a-f]{64}")) != nil,
+          release.digest == args[6] else {
+        throw UpdateError("Signed Mac update metadata does not match the release.")
+    }
+    return release
+}
+
 private func apply() throws {
     let args = CommandLine.arguments
-    guard args.count == 9, let size = UInt64(args[3]), size > 0, size <= 1024 * 1024 * 1024,
-          let desktop = Int32(args[6]), desktop > 1, let backend = Int32(args[7]), backend > 1,
-          ["adhoc", "notarized"].contains(args[8]) else {
+    guard (args.count == 7 && args[1] == "--verify") || (args.count == 11 && args[1] == "--apply") else {
         throw UpdateError("Invalid arguments for the Mac update worker.")
     }
-    let manager = FileManager.default
-    let archive = URL(fileURLWithPath: args[1])
-    let updates = archive.deletingLastPathComponent()
-    let marker = updates.appendingPathComponent("applying")
-    try Data(String(getpid()).utf8).write(to: marker, options: .atomic)
-    let worker = URL(fileURLWithPath: args[0]).deletingLastPathComponent()
-    defer {
-        try? manager.removeItem(at: marker)
-        try? manager.removeItem(at: worker)
+    let release = try verifyManifest(args)
+    if args[1] == "--verify" { return }
+    guard let desktop = Int32(args[9]), desktop > 1, ["adhoc", "notarized"].contains(args[10]) else {
+        throw UpdateError("Invalid update process or signing mode.")
     }
+    let manager = FileManager.default
+    let archive = URL(fileURLWithPath: args[7]).standardizedFileURL
+    let updates = archive.deletingLastPathComponent()
+    let executable = URL(fileURLWithPath: args[0]).standardizedFileURL
+    let worker = executable.deletingLastPathComponent()
+    guard worker.lastPathComponent.hasPrefix("mac-worker-"),
+          worker.deletingLastPathComponent().path == updates.path else {
+        throw UpdateError("Unexpected update worker directory.")
+    }
+    defer {
+        try? manager.removeItem(at: executable)
+        _ = rmdir(worker.path)
+    }
+    let marker = updates.appendingPathComponent("applying")
     let failure = updates.appendingPathComponent("update-error.txt")
     do {
-        try waitForExit(desktop)
-        try waitForExit(backend)
-        let bundle = URL(fileURLWithPath: args[5]).standardizedFileURL
+        let bundle = URL(fileURLWithPath: args[8]).standardizedFileURL
         let parent = bundle.deletingLastPathComponent()
+#if LMN_UPDATE_TEST
+        let installDirectories = ProcessInfo.processInfo.environment["LMN_TEST_INSTALL_DIR"]
+            .map { [URL(fileURLWithPath: $0).standardizedFileURL.path] } ?? []
+#else
         let installDirectories = ["/Applications", manager.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+#endif
         let identifier = "com.localmeetingnotes.desktop"
-        guard bundle.lastPathComponent == "Local Meeting Notes.app", installDirectories.contains(parent.path),
-              try bundleInfo(bundle)["CFBundleIdentifier"] as? String == identifier else {
+        guard bundle.lastPathComponent == "Local Meeting Notes.app", installDirectories.contains(parent.path) else {
             throw UpdateError("The existing Mac app is outside a supported installation directory.")
         }
+        let installed = try bundleInfo(bundle)
+        guard installed["CFBundleIdentifier"] as? String == identifier,
+              let current = installed["CFBundleShortVersionString"] as? String,
+              current.wholeMatch(of: try Regex("[0-9]+[.][0-9]+[.][0-9]+")) != nil,
+              current.compare(release.version, options: .numeric) == .orderedAscending else {
+            throw UpdateError("The installed Mac app does not match the product or is already up to date.")
+        }
+        try Data(String(getpid()).utf8).write(to: marker, options: .atomic)
+        defer { try? manager.removeItem(at: marker) }
+        try waitForExit(desktop)
         let staging = parent.appendingPathComponent(".lmn-update-" + UUID().uuidString)
         try manager.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: staging) }
@@ -100,17 +155,17 @@ private func apply() throws {
         let snapshot = staging.appendingPathComponent("update.zip")
         try manager.copyItem(at: archive, to: snapshot)
         // The running app authenticated this digest with the release key. Recheck the exact file we unpack.
-        try verifyArchive(snapshot, size: size, digest: args[2])
+        try verifyArchive(snapshot, size: release.size, digest: String(release.digest.dropFirst(7)))
         try run("/usr/bin/ditto", ["-x", "-k", snapshot.path, staging.path])
         let candidate = staging.appendingPathComponent(bundle.lastPathComponent)
         let info = try bundleInfo(candidate)
         guard info["CFBundleIdentifier"] as? String == identifier,
-              info["CFBundleShortVersionString"] as? String == args[4],
+              info["CFBundleShortVersionString"] as? String == release.version,
               info["CFBundleExecutable"] as? String == "Local Meeting Notes" else {
             throw UpdateError("The Mac app in the update does not match the installed product and expected version.")
         }
         try run("/usr/bin/codesign", ["--verify", "--strict", "--deep", candidate.path])
-        if args[8] == "notarized" {
+        if args[10] == "notarized" {
             let prefix = "designated => "
             let requirements = try run("/usr/bin/codesign", ["-d", "-r-", bundle.path])
             guard let line = requirements.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(prefix) }) else {

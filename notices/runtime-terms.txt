@@ -1,0 +1,13 @@
+﻿Local Meeting Notes for Windows
+
+By installing or using this application, you agree to the following conditions for the proprietary runtime components. Other third-party software retains its own licenses. See THIRD_PARTY_NOTICES.md in the installed folder.
+
+NVIDIA CUDA 12.4 runtime and cuBLAS
+
+The included NVIDIA libraries may be accessed only by Local Meeting Notes and only to run its NVIDIA GPU backend on systems with NVIDIA GPUs. NVIDIA and its licensors retain all rights in these libraries. No right to use these files as a separate SDK, redistribute them separately, remove legal notices, modify, reverse engineer, decompile or disassemble them is granted, except where applicable law overrides a restriction. Use is subject to the applicable license restrictions in the NVIDIA SDK agreement and CUDA supplement, incorporated here:
+https://docs.nvidia.com/cuda/archive/12.4.0/eula/index.html
+An offline copy is provided in resources/gpu/NVIDIA-CUDA-12.4-EULA.html.
+
+Microsoft Visual C++ runtime and OpenMP
+
+The included Microsoft runtime files are licensed for use as part of this application. Microsoft and its licensors retain their intellectual property rights. You may not extract these files for separate distribution, remove legal notices or reverse engineer, decompile or disassemble them, except as allowed by applicable law or an independent license from Microsoft.

@@ -1,5 +1,30 @@
 # Repository handoff
 
+## Windows・Mac 共通 Rust 版 v1.3.0
+
+- Mac 実機の最終確認は `ef38cc9`。46件成功。Dev の再導入後も Metal 選択を保持し、録音中の ⌘Q は終了確認を経由する。初回の権限ダイアログ、別の Mac、実時間で3時間連続の録音は未確認。テスト用更新鍵と GitHub の正式な配信用鍵を区別する。
+
+- 統合作業は `codex/rust-desktop` で行い、Mac 実機の変更は `codex/rust-mac` から取り込む。Mac では通常の Dev と Stable だけが Stable の `rust-models` を共用する。録音、設定、テスト用プロファイルは分離する。
+- M2・macOS 27.3 で Dev を導入。既に録音許可のある環境で待機メーター、約15秒の実録音を4秒ごとに4組へ分割、両入力のフレーム一致、自動・手動文字起こし、Metal と CPU、実サイズ3時間境界を確認。隔離環境で Stable DMG と一時鍵で署名した更新 ZIP の適用と改変拒否を確認。Developer ID・公証済みの配布ではない。
+- Windows で Stable feature を付けた全44テストが成功。旧版からの検証はローカルの `.validation/rust-stable-upgrade/verify.py` で公開 v1.2.2 の更新ワーカーから隔離先へ導入。設定・録音の保持、CUDA、約3秒の WASAPI 録音を1秒ずつ4組に分割、欠損時の続行と中止、再起動・編集を確認。検証用コードや個人データを Git に含めない。
+- Windows 配布は `scripts/build-rust-stable.ps1` と `installer/LocalMeetingNotes.nsi` の RUST_STABLE を使う。アプリ用ファイル一覧からアンインストール対象を生成する。WebView2 がない場合は Microsoft の署名を検証して Evergreen を導入する。未導入実機でのインストールは未確認。ライセンスの生成は `scripts/prepare-notices.cjs` と Windows の `scripts/prepare-notices.ps1`。更新時は `notices/runtime-terms.txt` と同梱 DLL も照合する。
+
+- 両OSの Dev と Stable は `rust-ui/`（React）と `src-tauri/`（Tauri 2）。Stable は Cargo の feature `stable` で識別子・保存先・更新処理を切り替える。Mac は Apple Silicon、macOS 15 以上。ビルドには Xcode 26 以降、CMake、Rust、Node.js 22 を用意する。Swift の録音・更新ヘルパーと Rust の連携は `audio/mac.rs` と `mac_update.rs` を参照。従来の Electron・Python のビルドを現行配布に使用しない。
+- Stable では `updates/preferences.json` を引き継ぎ、起動時に GitHub を確認。Windows の更新ワーカーには引数を個別に渡し、旧デスクトップと録音プロセスの両方に同一の Rust プロセス ID を指定する。Mac は署名検証と適用に Swift を使う。更新中は `updates/applying` の PID を確認する。Dev と `--test-profile` では更新を取得しない。
+- Windows の `node scripts/test-rust-dev.cjs --setup --stable --download` は隔離環境で実録音なしの確認を行う。実機には `--setup` の代わりに `--record` を使う。`scripts/verify-rust-windows.ps1` は HKCU とショートカットを書き換えるため GitHub ホストの Windows ランナー専用。共通の配信は `release.yml` から行い、旧クライアント用 EXE も維持する。Rust 版では FFmpeg の配布は不要。
+- `npm.cmd run install:dev` は Windows のみ `scripts/build-rust-dev.ps1 -Shortcut` を呼び出す。`rust-dev/LocalMeetingNotesDev.exe` と隣の `resources` が必要。旧デスクトップリンクは `.validation/pre-rust-dev.lnk` に保存。旧版のアンインストールはしていない。ルートの cmd も Rust 版を優先する。Stable 用ビルドは `npm.cmd run build:windows`。開発手順は docs/RELEASING.md に記載。
+- この端末では Rust が PATH に無い場合に `$env:Path="$HOME\.cargo\bin;$env:Path"` を使う。PowerShell 7 経由で起動した Windows PowerShell が Get-FileHash を解決できなかったのでビルド冒頭で PSHOME/Modules を優先する。制限環境では crates.io の名前解決、実機 WASAPI、音声合成、LOCALAPPDATA の参照に影響がある。実機テストは通常のデスクトップ環境で実行する。
+- `scripts/prepare-whisper.ps1` は whisper.cpp b5907 の CPU・CUDA 12.4 版をハッシュ照合し、Visual Studio Build Tools の CRT・OpenMP と配置する。GPU 同梱でフォルダー全体は約 1.29 GB。セットアップ用の音声は whisper.cpp の JFK 演説の約6秒。推論が実行できることだけを確認する。`scripts/prepare-test-speech.ps1` で再生成可能。ユーザー音声をテスト音声に使わない。
+- `src-tauri/src/main.rs` がセットアップと録音・処理の排他を管理。Dev データは既存の LocalMeetingNotesDev を使用し、`rust-setup-v1.json` と `rust-models` を追加する。旧設定の cuda 指定を引き継いだ場合、自動 CPU 切替には「自動（GPU優先）」を選択する。旧 Dev と同時に設定を編集しない。
+
+### Windows Dev の3時間分割と再処理
+
+- 配備した `rust-dev/LocalMeetingNotesDev.exe` の SHA-256 は `99ECCC98870DC2B44A34156CE221B5C22448E65C0FF90E366BF7C1E27D0FDD1F`。デスクトップの Dev リンクを確認済み。従来版は `.validation/pre-split-23266c94.exe` に退避。旧版では分割後の続きは扱えない。
+- `audio.rs` の共通位置は48 kHzで518400000フレームごとに切り替える。マイクはモノラル、PC音声はステレオ、16 bit。`audio/convert.rs` はCPALがスピーカー位置を渡さないため標準的なWindowsの並びを仮定し、後方も含めて変換する。`parts.rs` は metadata.json の audio_parts と audio_end_frame を読み、`mic.wav`、`system.wav`、以降 `_002.wav` の順に復元する。録音フォルダごと保持すること。
+- `engine.rs` は連続区間を一つの音声として読み、欠損後は元の位置から推論を再開する。推論は最大15分単位で、分割位置と重なる場合は区切りをずらす。`main.rs` の confirming でユーザーに中止・続行を確認し、続行時に再走査。`data.rs` が元の結果を backup_* に退避し、欠損を両MarkdownとJSONに残す。
+- docs/RELEASING.md の環境変数 LMN_LEGACY_TEST_DIR（今回の旧8chフォルダ）と LMN_TEST_BASE_MODEL（`.validation/engine-smoke/profile/rust-models/ggml-base.bin`）を両方設定し、`cargo test --locked --offline --release -- --include-ignored --test-threads=1` が39件成功。Clippy の `-D warnings` も成功。3時間相当の合成PCM約3.11 GBを実際に書き出して境界前後を照合。CPUで自動文字起こしと再起動後の再処理が一致。実時間3時間の録音は未検証。
+- `npm.cmd run build:rust-ui` と `cargo build --locked --offline --release` で作成。`.validation/split-stage` に配備前のEXEと同一の resources を配置し、LMN_TEST_EXE にEXEの絶対パスを指定して `node.exe scripts/test-rust-dev.cjs --record` を実行。`.validation/rust-ui-yASf7B` で実機1秒分割、CUDA、6組の通し処理、再起動、欠損時の中止と続行、警告・時刻・バックアップを確認。実録音は削除済み。画面遷移中の終了操作は処理中ダイアログになるのでテストは録音開始ボタンの復帰を待つ。
+
 ## Windows and encoding
 
 - Use PowerShell 7, `npm.cmd` / `npx.cmd`, literal file paths and explicit UTF-8. Console mojibake is not evidence of corrupted files. Before edits inspect `git status --short`, exact targets with `rg -n`, then verify scoped diffs. Preserve unrelated changes and Japanese copy.

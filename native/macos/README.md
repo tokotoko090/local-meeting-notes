@@ -1,65 +1,54 @@
 # Mac版の構成
 
-Apple Silicon / macOS 15以上。ScreenCaptureKitでシステム音声とマイクを同じストリームから受け取り、共通のホスト時刻を起点にmono PCM16 / 48 kHzのWAVへ保存する。画像の出力ハンドラーは登録せず、映像ファイルは生成しない。
+Apple Silicon、macOS 15 以降に対応します。ScreenCaptureKit からマイクと Mac の再生音を同じ時刻基準で受け取り、Rust 側で 48 kHz・PCM16 の WAV に保存します。マイクはモノラル、再生音はステレオです。3時間ごとに両方のファイルを切り替えます。映像ファイルは作成しません。
 
 ## 開発・ビルド
 
-Node.js 22 以上、Python 3.13、Icon Composer 対応の Xcode 26 以降が必要。アプリの最低動作 OS は macOS 15。初回は `sudo xcodebuild -license` でライセンスを確認する。
+Node.js 22.12 以降、Rust stable、CMake、Icon Composer 対応の Xcode 26 以降が必要です。Xcode の初回設定とライセンス確認を済ませ、リポジトリのルートで実行します。すでに Dev が開いている場合は先に閉じてください。
 
 ```sh
-bash scripts/setup-mac.sh
-npm run build:mac
+npm ci --ignore-scripts
+npm run install:dev
 ```
 
-生成先: `release/Local Meeting Notes-darwin-arm64/Local Meeting Notes.app`
+Dev は `~/Applications/Local Meeting Notes (Dev).app` に入ります。ビルドだけなら `npm run build:mac -- --dev` を使います。Stable は更新用の公開鍵を設定し、`npm run build:mac` で `release/Local Meeting Notes-darwin-arm64/Local Meeting Notes.app`、DMG、更新用 ZIP を作成します。署名と公開手順は[開発と正式リリース](../../docs/RELEASING.md)を参照してください。
 
 アプリアイコンはAppleのIcon Composer形式から自動生成します。原本・ビルド手順は[アイコンの説明](ICON.md)を参照してください。
 
-このアプリには Electron、Python、MLX Whisper、Metal ライブラリとシェーダー、音声フィルター、トークナイザー、WAV 変換用の miniaudio と Swift 製録音ヘルパーを同梱する。初回モデル取得後はローカルで動作する。完成したアプリは `.venv-mlx` や Homebrew を実行時に参照せずに動作する。
-
-`backend/requirements-macos.lock` は Python 3.13 / arm64 のビルド依存を固定する。セットアップは `.venv-mlx` を作り、macOS 26 上でも macOS 15 対応の MLX バイナリを選ぶ。MLX Whisper の変換用に入る PyTorch は完成アプリから除く。配布版のアドホック署名と署名付きの自動更新は [開発と正式リリース](../../docs/RELEASING.md) を参照する。
+`scripts/build-mac.sh` が Tauri アプリと Swift 製の録音・更新ヘルパーを組み立てます。`scripts/prepare-whisper-mac.sh` は whisper.cpp のソースを SHA-256 で照合し、Metal と Accelerate を有効にして `whisper-cli` をビルドします。
 
 ## 文字起こし
 
-MLX WhisperでApple Silicon GPU・FP16のみを使用する。GPUが利用できない場合は理由を表示して停止し、CPUへは切り替えない。モデルは `base` / `small` / `medium` / `large-v3` / `large-v3-turbo`、初期値は `large-v3-turbo`。選択したモデルのみ初回に取得し、既存のアプリ用モデル保存先にキャッシュする。取得にはネット接続が必要で、取得後はオフラインで利用できる。
+初回セットアップで `base`、`small`、`medium`、`large-v3`、`large-v3-turbo`（初期値）から選びます。モデルの取得と動作確認が終わると録音できます。取得済みのモデルはオフラインで使えます。処理デバイスの「自動」は Metal を優先し、失敗時は CPU で再試行します。
 
-日本語でマイク音声とPC音声を順番に処理し、モデルを再利用する。ほぼデジタル無音の長い区間は文字起こしから除外し、元録音基準の時刻とトラック別の出力を保持する。メモリ不足・取得失敗でも録音を削除しないため、モデルを小さくして既存フォルダの文字起こしを再実行できる。
+分割録音は `metadata.json` と WAV を同じフォルダに残してください。「保存済み音声」でフォルダごと開くと、全区間をまとめて処理できます。
 
 ## 起動と権限
 
-Finderから `.app` を起動。画面はアプリが所有する127.0.0.1の動的ポートのHTTPサーバーから読み込む。Electron IPCによる別の録音処理は使用しない。フォルダ選択もHTTP APIから要求し、アプリが所有するネイティブダイアログをElectronに表示させる。初回の「録音開始」でマイクと「画面収録とシステムオーディオ」の許可が必要。権限を変更後、macOSから指示された場合はアプリを再起動する。通常の権限確認で利用可能と判定されない場合は、Apple標準の共有選択画面を表示する。ディスプレイを選択してから録音が始まる。この場合、録音のたびに選択が必要。共有選択をキャンセルした場合は録音開始・正常完了とは扱わない。
+Finder からアプリを起動します。待機中の音量メーターでは許可ダイアログを表示しません。権限が未設定なら「録音を開始」を押し、マイクと「画面収録とシステムオーディオ」へのアクセスを許可してください。共有選択画面が出たらディスプレイを選びます。権限変更後に macOS が再起動を求めた場合はアプリを開き直してください。
 
-Macの再生音全体が対象であり、会議アプリだけに限定はしない。機密情報を含む別の音声を同時に再生しないよう運用する。画面上にも全体録音であることを表示する。
+「Macの再生音（全体）」には他のアプリの音も入ります。会議中は機密情報を含む別の音声を再生しないでください。待機中の入力は最小化で止まります。録音中の最小化では録音が続くため、終了する前に録音を停止してください。
 
-保存先:
+## 保存先
 
-- 録音: `~/Documents/Local Meeting Notes`（画面から変更可能）
-- 設定、処理ログ、モデル: `~/Library/Application Support/Local Meeting Notes`
-- Electron起動ログ: ElectronのuserData配下の `electron.log`
+| 版 | 既定の録音先 | 設定の保存先 |
+| --- | --- | --- |
+| Stable | `~/Documents/Local Meeting Notes` | `~/Library/Application Support/Local Meeting Notes` |
+| Dev | `~/Library/Application Support/Local Meeting Notes (Dev)/output` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
 
-アプリを終了すると、録音中なら停止してWAVを保存する。この場合の文字起こしは次回「保存済み音声」タブから実行できる。既に文字起こし中の場合は完了を待って終了する。処理中の強制終了は行わない。
-
-## 画面とUI検証
-
-「新しく録音」と「保存済み音声」の2タブで操作する。録音対象・モデル・保存先を確認して開始し、完了したら同じ領域からChatGPT用プロンプトをコピーする。保存先、権限再確認、デバイス再読み込みは「設定」に集約。OSのライト・ダーク設定に追従する。
-
-状態別の検証方法と機能対応表は[UI検証記録](UI_VALIDATION.md)を参照。UIだけの変更では `npm run build` のあと `node scripts/package-mac.cjs` で既存の同梱バックエンドを再利用してアプリを作成できる。バックエンド変更時は `npm run build:mac` を使う。
+録音先は「設定」で変更できます。モデルは両版で `~/Library/Application Support/Local Meeting Notes/rust-models` を共用します。テスト専用のプロファイルではモデルも分離します。
 
 ## ネイティブヘルパーのインターフェース
 
-- `MeetingAudio list-devices`: マイク一覧とシステム音声1件をJSONで返す。マイクの `id` はAVCaptureDevice.uniqueID。UIのindexが変化しても選んだIDで録音する。
-- `MeetingAudio permissions`: マイクと画面収録の権限状態。確認だけでは許可ダイアログを表示しない。
-- `MeetingAudio record <directory> [microphone-id]`: 権限を確認してから録音開始イベントをJSON Linesで出力する。標準入力の `stop` またはEOF、SIGTERM/SIGINTでWAVを確定して停止する。
-- `MeetingAudio pick-directory --initial <path> [--create]`: ネイティブのフォルダ選択。キャンセルは `{ok:false,canceled:true}`。
-
-録音失敗は非ゼロ終了とerrorイベント。無音のシステム音声はwarningで表示し、空の文字起こしを許容する。マイクのサンプル未取得、切断、変換・ファイル保存エラーは失敗。両トラックのタイムスタンプから先頭・途中の無音を補い、停止時の長さを揃える。
+- `MeetingAudio list-devices` がマイクの名前と ID を返します。`src-tauri/src/audio/mac.rs` が画面上の選択をマイク ID に対応付けます。
+- `MeetingAudio stream [microphone-id]` がタイムスタンプ付きの音声を JSON Lines で Rust に渡します。待機中はファイルに書き込みません。録音時だけ `--interactive` を付け、必要に応じて権限を要求します。標準入力の EOF で停止します。
+- `MeetingUpdate` が署名付きマニフェストを検証し、アプリ終了後に更新します。
 
 ## 確認
 
 ```sh
-npm run build
-.venv-mlx/bin/python -m unittest discover -s tests -v
-.venv-mlx/bin/python scripts/smoke-http.py
+npm run build:rust-ui
+cargo test --manifest-path src-tauri/Cargo.toml --locked --release
 ```
 
-実機で別途確認する項目: Finder起動、初回権限許可と拒否、マイク＋再生音の分離、無音、マイク切断、長時間録音、録音中終了、再起動、ネイティブの保存先選択・コピー・Finder表示、モデル取得後のオフライン文字起こし。自動テストだけで実機確認済みとはしない。
+Stable のビルド後は `node scripts/verify-mac-update.cjs` で DMG と署名付き更新、改ざんした ZIP の拒否を検証します。Finder からの初回起動、権限の許可・拒否、マイクと再生音の分離、録音中の最小化、再起動後の再処理、Metal と CPU での文字起こしは実機で別途確認してください。
