@@ -389,3 +389,185 @@ impl Prepared {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn digest(data: &[u8]) -> String {
+        format!("sha256:{:x}", Sha256::digest(data))
+    }
+
+    fn release(v: &str) -> Value {
+        let asset = |name: &str| {
+            json!({
+                "name": name, "state": "uploaded", "size": 3, "digest": digest(b"abc"),
+                "browser_download_url": format!("{DOWNLOAD}/v{v}/{name}")
+            })
+        };
+        let name = if cfg!(target_os = "macos") {
+            format!("LocalMeetingNotes-macos-arm64-{v}.zip")
+        } else {
+            format!("LocalMeetingNotesSetup-{v}.exe")
+        };
+        json!({
+            "tag_name": format!("v{v}"), "draft": false, "prerelease": false,
+            "assets": [asset(&name), asset(MANIFEST)]
+        })
+    }
+
+    #[test]
+    fn numeric_versions_only_and_no_downgrades() {
+        let mut draft = release("2.0.0");
+        draft["draft"] = json!(true);
+        let mut preview = release("2.1.0");
+        preview["prerelease"] = json!(true);
+        let releases = [
+            draft,
+            preview,
+            release("1.10.0"),
+            release("1.9.9"),
+            release("99.0.0-beta"),
+        ];
+        assert_eq!(
+            select(&releases, "1.3.0").unwrap().unwrap().release,
+            "1.10.0"
+        );
+        assert!(select(&releases, "1.10.0").unwrap().is_none());
+        assert!(version("1.2.3/../abc").is_none());
+    }
+
+    #[test]
+    fn reject_invalid_metadata_and_untrusted_hosts() {
+        for (key, bad) in [
+            ("size", json!(0)),
+            ("size", json!(1_073_741_825)),
+            ("state", json!("starter")),
+            ("digest", Value::Null),
+            ("digest", json!("sha256:abc")),
+            (
+                "browser_download_url",
+                json!("https://github.com/someone-else"),
+            ),
+        ] {
+            let mut invalid = release("2.0.0");
+            invalid["assets"][0][key] = bad;
+            assert!(select(&[release("1.5.0"), invalid], "1.3.0").is_err());
+        }
+        assert!(allowed(
+            &Url::parse("https://release-assets.githubusercontent.com/x").unwrap()
+        ));
+        for url in [
+            "http://github.com/",
+            "https://github.com:444/",
+            "https://user@github.com/",
+            "https://github.com.example.com/",
+        ] {
+            assert!(!allowed(&Url::parse(url).unwrap()));
+        }
+    }
+
+    #[test]
+    fn bad_download_never_replaces_good_file_and_launch_rechecks_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("update");
+        let asset = select(&[release("2.0.0")], "1.3.0")
+            .unwrap()
+            .unwrap()
+            .binary;
+        asset.save(&b"abc"[..], &file).unwrap();
+        for bad in [&b"ab"[..], b"abd", b"abcd"] {
+            assert!(asset.save(bad, &file).is_err());
+            assert_eq!(fs::read(&file).unwrap(), b"abc");
+            assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+        }
+        fs::write(&file, b"abd").unwrap();
+        let update = Prepared {
+            binary: asset,
+            file,
+            version: "2.0.0".into(),
+            #[cfg(target_os = "macos")]
+            manifest: String::new(),
+        };
+        assert_eq!(update.launch().unwrap_err(), MISMATCH);
+    }
+
+    #[test]
+    fn preferences_and_worker_state_survive_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("updates");
+        assert!(enabled(root));
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("preferences.json"), br#"{"enabled":false}"#).unwrap();
+        assert!(!enabled(root));
+        fs::write(dir.join("update-error.txt"), b"failure").unwrap();
+        assert!(previous_failure(root));
+        let marker = dir.join("applying");
+        fs::write(&marker, "queued").unwrap();
+        assert!(applying(root));
+        fs::write(&marker, std::process::id().to_string()).unwrap();
+        assert!(applying(root));
+        fs::write(&marker, "2147000000").unwrap();
+        assert!(!applying(root));
+        assert!(!marker.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_worker_rolls_back_a_failed_upgrade() {
+        // The copy exits while its update worker continues, like the installed app.
+        let me = std::env::current_exe().unwrap();
+        if me.file_name() == Some("LocalMeetingNotes.exe".as_ref()) {
+            let file = me.parent().unwrap().join("updates/fixture.exe");
+            let source =
+                PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/whoami.exe");
+            fs::copy(source, &file).unwrap(); // exits non-zero for NSIS arguments
+            let data = fs::read(&file).unwrap();
+            let binary = Asset {
+                url: String::new(),
+                size: data.len() as u64,
+                digest: digest(&data),
+            };
+            Prepared {
+                file,
+                binary,
+                version: "2.0.0".into(),
+            }
+            .launch()
+            .unwrap();
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("日本語 アプリ's");
+        let dir = root.join("updates");
+        let list = root.join("resources/update-files.txt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir(root.join("resources")).unwrap();
+        fs::write(&list, "resources\nLocalMeetingNotes.exe\n").unwrap();
+        let app = root.join("LocalMeetingNotes.exe");
+        fs::copy(me, &app).unwrap();
+        assert!(Command::new(&app)
+            .args([
+                "--exact",
+                "update::tests::windows_worker_rolls_back_a_failed_upgrade"
+            ])
+            .status()
+            .unwrap()
+            .success());
+        for _ in 0..200 {
+            if !dir.join("applying").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!dir.join("applying").exists());
+        let message = fs::read_to_string(dir.join("update-error.txt")).unwrap();
+        assert!(
+            message.contains("Installer failed with exit code"),
+            "{message}"
+        );
+        assert!(app.exists() && list.exists());
+    }
+}
