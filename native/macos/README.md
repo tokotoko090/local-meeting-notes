@@ -31,12 +31,12 @@ Finder からアプリを起動します。待機中の音量メーターでは�
 
 ## 保存先
 
-| 版 | 既定の録音先 | 設定とモデルの保存先 |
+| 版 | 既定の録音先 | 設定の保存先 |
 | --- | --- | --- |
 | Stable | `~/Documents/Local Meeting Notes` | `~/Library/Application Support/Local Meeting Notes` |
 | Dev | `~/Library/Application Support/Local Meeting Notes (Dev)/output` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
 
-録音先は「設定」で変更できます。
+録音先は「設定」で変更できます。モデルは両版で `~/Library/Application Support/Local Meeting Notes/rust-models` を共用します。テスト専用のプロファイルではモデルも分離します。
 
 ## ネイティブヘルパーのインターフェース
 

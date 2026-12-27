@@ -2,6 +2,13 @@
 
 ## Windows・Mac 共通 Rust 版 v1.3.0
 
+- Mac 実機の最終確認は `ef38cc9`。46件成功。Dev の再導入後も Metal 選択を保持し、録音中の ⌘Q は終了確認を経由する。初回の権限ダイアログ、別の Mac、実時間で3時間連続の録音は未確認。テスト用更新鍵と GitHub の正式な配信用鍵を区別する。
+
+- 統合作業は `codex/rust-desktop` で行い、Mac 実機の変更は `codex/rust-mac` から取り込む。Mac では通常の Dev と Stable だけが Stable の `rust-models` を共用する。録音、設定、テスト用プロファイルは分離する。
+- M2・macOS 27.3 で Dev を導入。既に録音許可のある環境で待機メーター、約15秒の実録音を4秒ごとに4組へ分割、両入力のフレーム一致、自動・手動文字起こし、Metal と CPU、実サイズ3時間境界を確認。隔離環境で Stable DMG と一時鍵で署名した更新 ZIP の適用と改変拒否を確認。Developer ID・公証済みの配布ではない。
+- Windows で Stable feature を付けた全44テストが成功。旧版からの検証はローカルの `.validation/rust-stable-upgrade/verify.py` で公開 v1.2.2 の更新ワーカーから隔離先へ導入。設定・録音の保持、CUDA、約3秒の WASAPI 録音を1秒ずつ4組に分割、欠損時の続行と中止、再起動・編集を確認。検証用コードや個人データを Git に含めない。
+- Windows 配布は `scripts/build-rust-stable.ps1` と `installer/LocalMeetingNotes.nsi` の RUST_STABLE を使う。アプリ用ファイル一覧からアンインストール対象を生成する。WebView2 がない場合は Microsoft の署名を検証して Evergreen を導入する。未導入実機でのインストールは未確認。ライセンスの生成は `scripts/prepare-notices.cjs` と Windows の `scripts/prepare-notices.ps1`。更新時は `notices/runtime-terms.txt` と同梱 DLL も照合する。
+
 - 両OSの Dev と Stable は `rust-ui/`（React）と `src-tauri/`（Tauri 2）。Stable は Cargo の feature `stable` で識別子・保存先・更新処理を切り替える。Mac は Apple Silicon、macOS 15 以上。ビルドには Xcode 26 以降、CMake、Rust、Node.js 22 を用意する。Swift の録音・更新ヘルパーと Rust の連携は `audio/mac.rs` と `mac_update.rs` を参照。従来の Electron・Python のビルドを現行配布に使用しない。
 - Stable では `updates/preferences.json` を引き継ぎ、起動時に GitHub を確認。Windows の更新ワーカーには引数を個別に渡し、旧デスクトップと録音プロセスの両方に同一の Rust プロセス ID を指定する。Mac は署名検証と適用に Swift を使う。更新中は `updates/applying` の PID を確認する。Dev と `--test-profile` では更新を取得しない。
 - Windows の `node scripts/test-rust-dev.cjs --setup --stable --download` は隔離環境で実録音なしの確認を行う。実機には `--setup` の代わりに `--record` を使う。`scripts/verify-rust-windows.ps1` は HKCU とショートカットを書き換えるため GitHub ホストの Windows ランナー専用。共通の配信は `release.yml` から行い、旧クライアント用 EXE も維持する。Rust 版では FFmpeg の配布は不要。

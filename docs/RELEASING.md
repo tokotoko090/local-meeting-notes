@@ -13,10 +13,12 @@ Windows Stable のインストーラーは NSIS を用意して `npm.cmd run bui
 | --- | --- | --- |
 | Stable アプリ | `%LOCALAPPDATA%\LocalMeetingNotes` または登録済みのパス | `/Applications/Local Meeting Notes.app` |
 | Dev アプリ | 作業フォルダの `rust-dev\LocalMeetingNotesDev.exe` | `~/Applications/Local Meeting Notes (Dev).app` |
-| Dev 設定・モデル | `%LOCALAPPDATA%\LocalMeetingNotesDev` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
-| Stable 設定・モデル | `%LOCALAPPDATA%\LocalMeetingNotes` | `~/Library/Application Support/Local Meeting Notes` |
+| Dev 設定 | `%LOCALAPPDATA%\LocalMeetingNotesDev` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
+| Stable 設定 | `%LOCALAPPDATA%\LocalMeetingNotes` | `~/Library/Application Support/Local Meeting Notes` |
 
-初回セットアップで選んだモデルは各版のデータフォルダの `rust-models` に取得します。旧版のモデルキャッシュは残ります。新しいモデルの SHA-256 を照合し、同梱の `src-tauri/resources/test.wav`（JFK の演説の抜粋、約6秒）で空でない文字起こしが得られることを確認します。認識精度の評価は別途行います。自動選択では Windows は CUDA、Mac は Metal を優先し、失敗時は CPU で再試行します。Dev の自動更新は無効です。
+Windows は各版の設定フォルダ内の `rust-models` にモデルを保存します。Mac は Dev と Stable で `~/Library/Application Support/Local Meeting Notes/rust-models` を共用します。テスト専用のプロファイルは独立しています。旧版のモデルキャッシュは残ります。
+
+初回セットアップではモデルの SHA-256 を照合し、同梱の `src-tauri/resources/test.wav`（JFK の演説の抜粋、約6秒）で空でない文字起こしが得られることを確認します。認識精度の評価は別途行います。自動選択では Windows は CUDA、Mac は Metal を優先し、失敗時は CPU で再試行します。Dev の自動更新は無効です。
 
 ## 録音と文字起こしのテスト
 
