@@ -1,6 +1,6 @@
-# Windows x64 Dev builds only. These are pinned release inputs, never user models.
+# Windows x64 builds. These are pinned release inputs, never user models.
 [CmdletBinding()]
-param()
+param([string]$Destination)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -9,7 +9,7 @@ $tag = 'b5907'
 $repo = 'ggml-org/whisper.cpp'
 $root = Split-Path -Parent $PSScriptRoot
 $cache = [IO.Directory]::CreateDirectory((Join-Path $root ".validation/whisper-$tag")).FullName
-$resources = Join-Path $root 'src-tauri/resources'
+$resources = if ($Destination) { $Destination } else { Join-Path $root 'src-tauri/resources' }
 
 # App-local dependencies for whisper-cli and the dynamically loaded GGML CPU DLLs.
 # Use the installed build tools' x64 redistributables, never DLLs copied from System32.

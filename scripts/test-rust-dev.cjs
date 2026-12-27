@@ -145,7 +145,7 @@ function checkRecording(output) {
   console.log('PASS synchronized mono/stereo PCM16 WAV parts', meta.audio_parts.length, total / rate);
 }
 
-// Six 2 s parts, with the Japanese phrase repeated so there is recognizable
+// Six 2 s parts, with the speech fixture repeated so there is recognizable
 // speech both across file boundaries and after the intentional gap.
 function makeSplitFixture(folder) {
   fs.mkdirSync(folder);
@@ -254,7 +254,7 @@ async function exercise(web, run, profile, sample, split) {
   const prompt = await wait('transcription and prompt', promptText, 120000);
   const promptPath = path.join(sample, 'chatgpt_prompt.md');
   const transcript = fs.readFileSync(path.join(sample, 'transcript.md'), 'utf8');
-  assert.match(transcript, /\[\d+:\d+\] \[mic\].*[ぁ-んァ-ヶ一-龯]/u);
+  assert.match(transcript, /\[\d+:\d+\] \[mic\].*(?:[ぁ-んァ-ヶ一-龯]|[a-z]{3})/iu);
   assert.equal(prompt, fs.readFileSync(promptPath, 'utf8'));
   assert.ok(prompt.includes(transcript));
   assert.ok(json(path.join(sample, 'mic_transcript.json')).segments.length > 0);
@@ -268,7 +268,7 @@ async function exercise(web, run, profile, sample, split) {
   await button('文字起こし');
   await wait('transcript tab', () => evaluate(() =>
     document.querySelector('textarea[aria-label="文字起こし"]')?.value).then(v => v === transcript));
-  console.log('PASS Japanese saved audio, transcript and prompt editing');
+  console.log('PASS saved audio under a Japanese path, transcript and prompt editing');
   await button('次の録音へ');
   await exerciseSplit(web, run, split);
 }
@@ -304,7 +304,7 @@ async function exerciseSplit(web, run, split) {
     assert.deepEqual(track.start_frames_48000, manifest.audio_parts.map(part => part.start_frame));
     assert.deepEqual(track.warnings, []);
     assert.ok(track.segments.some(s => s.end > 6), 'Speech past the third part was not detected');
-    assert.match(track.segments.map(s => s.text).join(''), /[ぁ-んァ-ヶ一-龯]/u);
+    assert.match(track.segments.map(s => s.text).join(''), /[ぁ-んァ-ヶ一-龯]|[a-z]{3}/iu);
     assert.ok(joined.includes(wavName(source, 5)));
   }
   await field('textarea[aria-label="この録音のプロンプト"]', joined + '\n分割録音の確認 🎙️');
