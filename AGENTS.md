@@ -1,5 +1,21 @@
 # Repository handoff
 
+## Windows Dev の Rust 移行 — 2026-12-27
+
+- Windows Dev の現行実装は `rust-ui/`（React）と `src-tauri/`（Tauri 2）。従来の Electron、Python、NSIS は Windows Stable と旧版用に保持。Mac は従来版を維持し、Windows 実機の検証後にユーザーが会議で試し、不具合を修正・再確認してから移行する。GitHub Releases への公開は別途判断する。
+- `npm.cmd run install:dev` は Windows のみ `scripts/build-rust-dev.ps1 -Shortcut` を呼び出す。`rust-dev/LocalMeetingNotesDev.exe` と隣の `resources` が必要。旧デスクトップリンクは `.validation/pre-rust-dev.lnk` に保存。旧版のアンインストールはしていない。ルートの cmd も Rust 版を優先する。Stable 用ビルドは `npm.cmd run build:windows`。開発手順は docs/RELEASING.md に記載。
+- この端末では Rust が PATH に無い場合に `$env:Path="$HOME\.cargo\bin;$env:Path"` を使う。PowerShell 7 経由で起動した Windows PowerShell が Get-FileHash を解決できなかったのでビルド冒頭で PSHOME/Modules を優先する。制限環境では crates.io の名前解決、実機 WASAPI、音声合成、LOCALAPPDATA の参照に影響がある。実機テストは通常のデスクトップ環境で実行する。
+- `scripts/prepare-whisper.ps1` は whisper.cpp b5907 の CPU・CUDA 12.4 版をハッシュ照合し、Visual Studio Build Tools の CRT・OpenMP と配置する。GPU 同梱でフォルダー全体は約 1.29 GB。再配布前に CUDA、MSVC、テスト音声の配布条件を確認する。日本語テスト音声は `scripts/prepare-test-speech.ps1` で再生成可能。ユーザー音声をテスト音声に使わない。
+- `src-tauri/src/main.rs` がセットアップと録音・処理の排他を管理。Dev データは既存の LocalMeetingNotesDev を使用し、`rust-setup-v1.json` と `rust-models` を追加する。旧設定の cuda 指定を引き継いだ場合、自動 CPU 切替には「自動（GPU優先）」を選択する。旧 Dev と同時に設定を編集しない。
+
+### Windows Dev の3時間分割と再処理
+
+- 配備した `rust-dev/LocalMeetingNotesDev.exe` の SHA-256 は `99ECCC98870DC2B44A34156CE221B5C22448E65C0FF90E366BF7C1E27D0FDD1F`。デスクトップの Dev リンクを確認済み。従来版は `.validation/pre-split-23266c94.exe` に退避。旧版では分割後の続きは扱えない。
+- `audio.rs` の共通位置は48 kHzで518400000フレームごとに切り替える。マイクはモノラル、PC音声はステレオ、16 bit。`audio/convert.rs` はCPALがスピーカー位置を渡さないため標準的なWindowsの並びを仮定し、後方も含めて変換する。`parts.rs` は metadata.json の audio_parts と audio_end_frame を読み、`mic.wav`、`system.wav`、以降 `_002.wav` の順に復元する。録音フォルダごと保持すること。
+- `engine.rs` は連続区間を一つの音声として読み、欠損後は元の位置から推論を再開する。推論は最大15分単位で、分割位置と重なる場合は区切りをずらす。`main.rs` の confirming でユーザーに中止・続行を確認し、続行時に再走査。`data.rs` が元の結果を backup_* に退避し、欠損を両MarkdownとJSONに残す。
+- docs/RELEASING.md の環境変数 LMN_LEGACY_TEST_DIR（今回の旧8chフォルダ）と LMN_TEST_BASE_MODEL（`.validation/engine-smoke/profile/rust-models/ggml-base.bin`）を両方設定し、`cargo test --locked --offline --release -- --include-ignored --test-threads=1` が39件成功。Clippy の `-D warnings` も成功。3時間相当の合成PCM約3.11 GBを実際に書き出して境界前後を照合。CPUで自動文字起こしと再起動後の再処理が一致。実時間3時間の録音は未検証。
+- `npm.cmd run build:rust-ui` と `cargo build --locked --offline --release` で作成。`.validation/split-stage` に配備前のEXEと同一の resources を配置し、LMN_TEST_EXE にEXEの絶対パスを指定して `node.exe scripts/test-rust-dev.cjs --record` を実行。`.validation/rust-ui-yASf7B` で実機1秒分割、CUDA、6組の通し処理、再起動、欠損時の中止と続行、警告・時刻・バックアップを確認。実録音は削除済み。画面遷移中の終了操作は処理中ダイアログになるのでテストは録音開始ボタンの復帰を待つ。
+
 ## Windows and encoding
 
 - Use PowerShell 7, `npm.cmd` / `npx.cmd`, literal file paths and explicit UTF-8. Console mojibake is not evidence of corrupted files. Before edits inspect `git status --short`, exact targets with `rg -n`, then verify scoped diffs. Preserve unrelated changes and Japanese copy.

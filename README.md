@@ -155,7 +155,19 @@ Windowsの「インストールされているアプリ」から `Local Meeting 
 
 ## 開発者向け
 
-開発に必要なもの:
+### Windows Dev 版（Rust）
+
+Windows x64、Node.js 22.12 以降、Rust stable（MSVC）、Visual Studio Build Tools の C++ デスクトップ開発環境、WebView2 が必要です。リポジトリで `npm.cmd ci`、`npm.cmd run install:dev` を実行すると、作業フォルダ内の `rust-dev` にアプリを配置し、デスクトップの Dev ショートカットを更新します。
+
+初回にモデルと処理方法を選び、保存先と文字起こしの動作を確認します。録音画面を開くと音量が表示されます。録音開始前の音声は保存しません。詳細は[開発と正式リリース](docs/RELEASING.md)にあります。
+
+Windows Dev では、マイクはモノラル、PC音声はステレオの通常WAV（48 kHz・16 bit）に変換します。録音中は3時間ごとに両方のファイルを同時に切り替えます。3時間分の合計は約3.11 GBです。録音前に保存先の空き容量を確認してください。
+
+最初の組は `mic.wav` と `system.wav`、続きは `mic_002.wav` と `system_002.wav` のように保存します。移動やバックアップは `metadata.json` を含む録音フォルダごと行ってください。録音後の自動文字起こしでも「保存済み音声」から録音フォルダを開いた場合でも、全区間を一つの会議として処理します。
+
+ファイルの欠損や破損を検出すると、音源と時間帯を表示します。「中止」を選ぶと既存の結果を保持します。「残った音声で続行」を選ぶと、以前の結果を `backup_…` に退避し、欠損箇所を記載した文字起こしとプロンプトを作り直します。後続の時刻は繰り上げません。従来の分割されていない録音も開けます。
+
+### Windows Stable 版の開発環境
 
 - Windows 10 / 11
 - Node.js 22.12以上
@@ -171,12 +183,6 @@ python -m venv .venv
 npm.cmd ci
 ```
 
-Dev を導入または更新する:
-
-```powershell
-npm.cmd run install:dev
-```
-
 Windowsインストーラーを作成:
 
 ```powershell
@@ -189,7 +195,7 @@ npm.cmd run build:windows
 release\LocalMeetingNotesSetup-x.y.z.exe
 ```
 
-Dev はオレンジ色のアイコンとアプリ名で識別できます。録音と設定の移行、別の OS へ作業を引き継ぐ手順、共通リリースは [開発と正式リリース](docs/RELEASING.md) を参照してください。
+Windows Dev はタイトルの「(Dev)」と画面上部の「DEV」で識別できます。録音と設定の移行、別の OS へ作業を引き継ぐ手順、共通リリースは [開発と正式リリース](docs/RELEASING.md) を参照してください。
 
 ## プライバシーと同意
 

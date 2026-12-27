@@ -2,16 +2,24 @@
 
 ## Dev のビルドと導入
 
-Windows は Node.js 22、Python 3.12、NSIS を使います。Apple Silicon Mac は Node.js 22、Python 3.13、Xcode 26 以降が必要です。Mac の初回セットアップは `bash scripts/setup-mac.sh` です。作業中の Dev を閉じ、`npm run install:dev` を実行します。Windows では `npm.cmd run install:dev` でも実行できます。
+Windows Dev は Tauri 2、React、Rust で動きます。Node.js 22.12 以降、Rust stable（MSVC x64）、Visual Studio Build Tools の C++ デスクトップ開発環境、WebView2 を用意します。Dev を閉じて `npm.cmd ci`、`npm.cmd run install:dev` を実行します。既存の Dev デスクトップショートカットは初回のみ `.validation/pre-rust-dev.lnk` に退避します。ショートカットを変更せずにビルドする場合は `npm.cmd run build:rust-dev` を使います。アプリの移動時は同じ階層の `resources` も必要です。
+
+Windows Stable のビルドは従来どおり Python 3.12 と NSIS を使います。Apple Silicon Mac は Node.js 22、Python 3.13、Xcode 26 以降が必要です。Mac の初回セットアップは `bash scripts/setup-mac.sh` です。作業中の Dev を閉じ、`npm run install:dev` を実行します。
 
 | | Windows | macOS |
 | --- | --- | --- |
 | Stable アプリ | `%LOCALAPPDATA%\LocalMeetingNotes` または登録済みのパス | `/Applications/Local Meeting Notes.app` |
-| Dev アプリ | `%LOCALAPPDATA%\LocalMeetingNotesDevApp` | `~/Applications/Local Meeting Notes (Dev).app` |
+| Dev アプリ | 作業フォルダの `rust-dev\LocalMeetingNotesDev.exe` | `~/Applications/Local Meeting Notes (Dev).app` |
 | Dev 設定・録音・ログ | `%LOCALAPPDATA%\LocalMeetingNotesDev` | `~/Library/Application Support/Local Meeting Notes (Dev)` |
 | Stable 設定・ログ | `%LOCALAPPDATA%\LocalMeetingNotes` | `~/Library/Application Support/Local Meeting Notes` |
 
-両版はそれぞれ OS が割り当てるループバックポートを使います。同じ版を開き直すと既存ウィンドウに戻ります。モデルは Windows では Hugging Face の既存キャッシュ、Mac では従来の Stable モデル用キャッシュを共有します。Dev ではバックグラウンドの更新確認は無効です。
+Windows Dev は Tauri のコマンドで画面と録音処理をつなぎます。モデルは初回セットアップで選んだものを Dev データフォルダの `rust-models` に取得し、SHA-256 と日本語音声での動作を確認します。「自動」では CUDA を優先し、使えない場合は CPU で再試行します。旧 Dev と Stable の Hugging Face キャッシュはそのまま残します。旧 Dev と Rust Dev は同じ設定ファイルを使うため、切り替えるときは先に片方を閉じてください。Mac のモデルキャッシュは引き続き共用です。Dev ではバックグラウンドの更新確認は無効です。
+
+Windows Dev の実機テストは `cd src-tauri` の後に `cargo test --locked --release -- --include-ignored --test-threads=1`、リポジトリ直下で `npm.cmd run test:rust-ui -- --record --download` を実行します。後者はビルド済みアプリと Node.js の WebSocket を使います。どちらも実機マイク・PC音声を短時間録音し、確認後にテスト録音を削除します。後者は隔離先に base モデルをダウンロードし、画面の記録を `.validation` に残します。
+
+Rust テストの `three_hour_pcm_boundary_preserves_adjacent_samples` は一時フォルダに約3.11 GBのテスト用WAVを書き出します。事前に空き容量を確認してください。既存の8ch録音の互換性確認には `LMN_LEGACY_TEST_DIR` にマイクと8chのPC音声がある旧録音フォルダの絶対パスを指定できます。読み取りのみです。`LMN_TEST_BASE_MODEL` に取得済みの `ggml-base.bin` の絶対パスを設定すると、テスト音声を分割し、CPUでの自動文字起こしと再起動後の再処理を比較します。各変数が未設定の場合、対応するテストは検査を省略します。
+
+画面テストでは `--test-profile` と `.lmn-test` の両方で識別する隔離先だけで、分割間隔を1秒に短縮します。通常は3時間固定です。`LMN_TEST_EXE` に配備前の実行ファイルを指定できます。隣の `resources` に whisper.cpp とテスト音声が必要です。実機の録音テストと、合成音声を6組に分けた文字起こし・欠損テストを分けて行います。
 
 旧版の録音と設定を引き継ぐ場合は、録音・処理が完了してから旧アプリを閉じます。Dev の初回起動前に `python scripts/migrate-dev-data.py` を実行してください。標準および設定済みの保存先にある録音フォルダをコピーし、ファイルごとに SHA-256 で照合します。Windows で導入済みの CUDA ランタイムも Dev 側へコピーします。Dev の保存先はコピー側の `output` です。元の設定は `migration-original-settings.json` でも確認できます。Dev の設定フォルダが既にある場合は処理を停止します。
 

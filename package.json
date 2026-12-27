@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "node scripts/dev.cjs",
     "install:dev": "node scripts/install-dev.cjs",
+    "build:rust-ui": "tsc -p rust-ui && vite build rust-ui --outDir ../rust-dist --emptyOutDir",
+    "build:rust-dev": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust-dev.ps1",
+    "test:rust-ui": "node scripts/test-rust-dev.cjs",
     "build": "vite build && tsc --noEmit",
     "build:windows": "powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1",
     "preview": "vite preview",

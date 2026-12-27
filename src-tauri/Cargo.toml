@@ -1,0 +1,25 @@
+[package]
+name = "local-meeting-notes-dev"
+version = "1.2.2"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+cpal = "0.15.3"
+hound = "3.5"
+chrono = "0.4"
+tempfile = "3"
+sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking","rustls-tls"] }
+rfd = "0.15"
+arboard = {version="3",default-features=false}
+
+[profile.dev]
+debug = 0

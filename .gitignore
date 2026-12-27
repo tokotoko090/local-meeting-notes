@@ -15,3 +15,9 @@ __pycache__/
 *.log
 .venv-mlx/
 .validation/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/resources/cpu/
+src-tauri/resources/gpu/
+rust-dist/
+rust-dev/

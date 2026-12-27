@@ -3,7 +3,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const root = path.resolve(__dirname, '..');
-const { version } = require('../package.json');
 const { edition } = require('../electron/edition.cjs');
 const channel = edition(true);
 
@@ -15,8 +14,7 @@ function run(command, args, options = {}) {
 
 if (process.platform === 'win32') {
   const powershell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-  run(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/build-windows.ps1', '-Dev', ...process.argv.slice(2)]);
-  run(path.join(root, 'release', `LocalMeetingNotesDevSetup-${version}.exe`), ['/S']);
+  run(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/build-rust-dev.ps1', '-Shortcut', ...process.argv.slice(2)]);
 } else if (process.platform === 'darwin' && process.arch === 'arm64') {
   run('/bin/bash', ['scripts/build-mac.sh', '--dev']);
   const app = path.join(root, 'release', `${channel.name}-darwin-arm64`, channel.name + '.app');
