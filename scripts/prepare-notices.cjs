@@ -28,6 +28,8 @@ for (const pkg of metadata.packages) {
     if (pkg.license === 'MPL-2.0') {
       const css = metadata.packages.find(p => p.name === 'cssparser' && p.license === pkg.license);
       texts.push(read(path.join(path.dirname(css.manifest_path), 'LICENSE')));
+    } else if (pkg.repository === 'https://github.com/madsmtm/objc2') {
+      texts.push(extra('objc2'));
     } else {
       texts.push(extra(pkg.name.startsWith('webview2-com') ? 'webview2-com' : pkg.name));
     }
