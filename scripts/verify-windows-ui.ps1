@@ -1,4 +1,4 @@
-# Run only on an ephemeral hosted runner with the installed app and a speech fixture.
+# Uses only the designated app, a temporary profile and a disposable split fixture.
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -and !$env:LMN_TEST_BASE_MODEL) { throw 'Specify a local test model' }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -12,7 +12,9 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
 [IO.File]::WriteAllText((Join-Path $testRoot 'settings.json'), '{"model":"base","transcribe_device":"auto","custom":42}')
 $env:LMN_TEST_NO_PREVIEW = '1'
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $testRoot 'webview'
-$split = $env:LMN_SPLIT
+$split = (Get-Item -LiteralPath $env:LMN_SPLIT).FullName
+if ((Split-Path -Parent $split) -ne (Get-Item -LiteralPath $env:RUNNER_TEMP).FullName -or
+    (Split-Path -Leaf $split) -ne '分割 テスト') { throw 'Expected disposable fixture' }
 function Get-AppElements {
     $proc.Refresh()
     if ($proc.HasExited) { throw "App exited $($proc.ExitCode)" }
@@ -25,8 +27,8 @@ function Wait-Control([string]$Name, [string]$Type = 'Button', [int]$Seconds = 4
     do {
         $items = @(Get-AppElements)
         foreach ($el in $items) {
-            $current = $el.Current
-            if ((!$Name -or $current.Name.Trim() -eq $Name) -and (!$Type -or $current.ControlType.ProgrammaticName -eq "ControlType.$Type") -and $current.IsEnabled) {
+            try { $current = $el.Current } catch [Windows.Automation.ElementNotAvailableException] { continue }
+            if ((!$Name -or ([string]$current.Name).Trim() -eq $Name) -and (!$Type -or $current.ControlType.ProgrammaticName -eq "ControlType.$Type") -and $current.IsEnabled) {
                 return $el
             }
             if ($current.Name -eq 'もう一度セットアップ') { $limit = [DateTime]::MinValue }

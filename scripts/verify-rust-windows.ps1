@@ -59,5 +59,5 @@ if ($LASTEXITCODE) { throw 'Fixture failed.' }
 $env:Path = Join-Path $env:SystemRoot 'System32'
 # WebView2 can ignore debugging flags on hosted runners. Use native accessibility controls.
 $script = Get-Content -LiteralPath 'scripts/verify-windows-ui.ps1' -Raw -Encoding UTF8
-& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -STA -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)))
+& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -STA -NoProfile -OutputFormat Text -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)))
 if ($LASTEXITCODE) { throw 'Installed app test failed.' }
