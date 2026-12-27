@@ -3,6 +3,7 @@ export type Settings = {output_root:string;model:string;transcribe_device:string
 export type Meeting = {folder:string;transcript:string;prompt:string;has_audio:boolean}
 export type Status = {
   mac:boolean
+  stable:boolean;version:string;updateVersion:string|null;updateError:string|null
   settings:Settings;default_template:string;ready:boolean;device:string
   devices:{mic:string[];system:string[]};levels:{mic:number;system:number;error:string|null}
   phase:'idle'|'setup'|'recording'|'stopping'|'confirming'|'transcribing';elapsed:number

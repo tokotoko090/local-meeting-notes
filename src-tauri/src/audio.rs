@@ -103,6 +103,7 @@ fn select(host: &Host, index: usize, name: &str) -> Result<Device, String> {
 
 #[derive(Default)]
 struct State {
+    #[cfg(not(target_os = "macos"))]
     started: OnceLock<Instant>,
     stopped: AtomicBool,
     peaks: [AtomicU16; 2],
