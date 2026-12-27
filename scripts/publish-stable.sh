@@ -8,14 +8,13 @@ files=$(realpath "$2")
 [[ "$GITHUB_REF" == refs/heads/master && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && -n "$RELEASE_NOTES" ]]
 tag="v$version"
 source "$(dirname "${BASH_SOURCE[0]}")/stable-asset-names.sh"
-assets=("$windows_installer" "$mac_installer" "$windows_legacy" "$mac_update_zip" macos-update.json ffmpeg-9.1-windows-source.zip SHA256SUMS.txt)
+assets=("$windows_installer" "$mac_installer" "$windows_legacy" "$mac_update_zip" macos-update.json SHA256SUMS.txt)
 labels=(
   'Windows 用インストーラー (.exe)'
   'Mac 用インストーラー・Apple シリコン (.dmg)'
   'Windows のアプリ内更新用・互換ファイル (.exe)'
   'Mac のアプリ内更新用 (.zip)'
   'Mac の更新ファイルを確認するための情報 (.json)'
-  'FFmpeg のソースコード (.zip)'
   'ダウンロードしたファイルの確認用 (SHA-256)'
 )
 release_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
@@ -38,11 +37,11 @@ EOF
 cat >> "$notes" <<'EOF'
 
 <details>
-<summary>Mac の初回起動と検証について</summary>
+<summary>Mac の初回起動について</summary>
 
 旧開発ビルドを使っていた場合も、上の Mac 版からインストールしてください。Mac 版はアドホック署名です。初回起動や更新後に、macOS の起動確認や録音権限の許可が必要な場合があります。
 
-Mac のインストール、アプリ内更新、再起動、データの引き継ぎは Apple シリコンの CI で確認しました。実機での初回起動、録音権限、実際の音声入力、Metal/MLX は別途確認が必要です。
+アプリ内更新では、ダウンロードした ZIP のサイズ、SHA-256、更新用マニフェストの署名を確認します。
 
 </details>
 EOF
@@ -81,7 +80,12 @@ if [[ "$draft" == '[]' ]]; then
     exit 1
   fi
   gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
-  draft=$(find_release)
+  # A newly created draft may not be indexed by the releases endpoint yet.
+  for delay in 1 2 4 8 16; do
+    draft=$(find_release)
+    if [[ "$draft" != '[]' ]]; then break; fi
+    sleep "$delay"
+  done
 fi
 draft_id=$(jq -er --arg sha "$GITHUB_SHA" 'select(length == 1 and .[0].draft and .[0].target_commitish == $sha) | .[0].id' <<<"$draft")
 for i in "${!assets[@]}"; do

@@ -24,6 +24,12 @@ InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${INS
 RequestExecutionLevel user
 Unicode true
 
+!ifdef RUST_STABLE
+  !include "x64.nsh"
+  !define STAGE "..\src-tauri\target\stable"
+  LicenseData "${STAGE}\resources\notices\runtime-terms.txt"
+  Page license
+!endif
 Page directory
 Page instfiles
 
@@ -53,9 +59,31 @@ Section "Install"
   !else
     IfFileExists "$INSTDIR\LocalMeetingNotesDev.exe" install_failed
   !endif
+  !ifdef RUST_STABLE
+    ${IfNot} ${RunningX64}
+      SetErrorLevel 1
+      Abort "Windows x64 is required."
+    ${EndIf}
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\ensure-webview.ps1 "ensure-webview.ps1"
+    DetailPrint "Checking Microsoft Edge WebView2 Runtime..."
+    ClearErrors
+    ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\ensure-webview.ps1"' $1
+    IfErrors 0 +2
+      StrCpy $1 1
+    ${If} $1 != 0
+      SetErrorLevel 1
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Microsoft Edge WebView2 Runtime をインストールしてから、もう一度実行してください。" /SD IDOK
+      Abort
+    ${EndIf}
+  !endif
   SetOutPath "$INSTDIR"
   ClearErrors
-  File /r "..\dist-app\desktop\*"
+  !ifdef RUST_STABLE
+    File /r "${STAGE}\*"
+  !else
+    File /r "..\dist-app\desktop\*"
+  !endif
   IfErrors install_failed
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -88,11 +116,17 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
 
-  !include "..\dist-app\uninstall-desktop.nsh"
+  !ifdef RUST_STABLE
+    !include "..\src-tauri\target\uninstall-stable.nsh"
+  !else
+    !include "..\dist-app\uninstall-desktop.nsh"
+  !endif
   Delete "$INSTDIR\resources\installed-edition"
   RMDir "$INSTDIR\resources"
-  Delete "$INSTDIR\vendor\ffmpeg.exe"
-  RMDir "$INSTDIR\vendor"
+  !ifndef RUST_STABLE
+    Delete "$INSTDIR\vendor\ffmpeg.exe"
+    RMDir "$INSTDIR\vendor"
+  !endif
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 

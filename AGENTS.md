@@ -1,11 +1,13 @@
 # Repository handoff
 
-## Windows Dev の Rust 移行 — 2026-12-27
+## Windows・Mac 共通 Rust 版 v1.3.0
 
-- Windows Dev の現行実装は `rust-ui/`（React）と `src-tauri/`（Tauri 2）。従来の Electron、Python、NSIS は Windows Stable と旧版用に保持。Mac は従来版を維持し、Windows 実機の検証後にユーザーが会議で試し、不具合を修正・再確認してから移行する。GitHub Releases への公開は別途判断する。
+- 両OSの Dev と Stable は `rust-ui/`（React）と `src-tauri/`（Tauri 2）。Stable は Cargo の feature `stable` で識別子・保存先・更新処理を切り替える。Mac は Apple Silicon、macOS 15 以上。ビルドには Xcode 26 以降、CMake、Rust、Node.js 22 を用意する。Swift の録音・更新ヘルパーと Rust の連携は `audio/mac.rs` と `mac_update.rs` を参照。従来の Electron・Python のビルドを現行配布に使用しない。
+- Stable では `updates/preferences.json` を引き継ぎ、起動時に GitHub を確認。Windows の更新ワーカーには引数を個別に渡し、旧デスクトップと録音プロセスの両方に同一の Rust プロセス ID を指定する。Mac は署名検証と適用に Swift を使う。更新中は `updates/applying` の PID を確認する。Dev と `--test-profile` では更新を取得しない。
+- Windows の `node scripts/test-rust-dev.cjs --setup --stable --download` は隔離環境で実録音なしの確認を行う。実機には `--setup` の代わりに `--record` を使う。`scripts/verify-rust-windows.ps1` は HKCU とショートカットを書き換えるため GitHub ホストの Windows ランナー専用。共通の配信は `release.yml` から行い、旧クライアント用 EXE も維持する。Rust 版では FFmpeg の配布は不要。
 - `npm.cmd run install:dev` は Windows のみ `scripts/build-rust-dev.ps1 -Shortcut` を呼び出す。`rust-dev/LocalMeetingNotesDev.exe` と隣の `resources` が必要。旧デスクトップリンクは `.validation/pre-rust-dev.lnk` に保存。旧版のアンインストールはしていない。ルートの cmd も Rust 版を優先する。Stable 用ビルドは `npm.cmd run build:windows`。開発手順は docs/RELEASING.md に記載。
 - この端末では Rust が PATH に無い場合に `$env:Path="$HOME\.cargo\bin;$env:Path"` を使う。PowerShell 7 経由で起動した Windows PowerShell が Get-FileHash を解決できなかったのでビルド冒頭で PSHOME/Modules を優先する。制限環境では crates.io の名前解決、実機 WASAPI、音声合成、LOCALAPPDATA の参照に影響がある。実機テストは通常のデスクトップ環境で実行する。
-- `scripts/prepare-whisper.ps1` は whisper.cpp b5907 の CPU・CUDA 12.4 版をハッシュ照合し、Visual Studio Build Tools の CRT・OpenMP と配置する。GPU 同梱でフォルダー全体は約 1.29 GB。再配布前に CUDA、MSVC、テスト音声の配布条件を確認する。日本語テスト音声は `scripts/prepare-test-speech.ps1` で再生成可能。ユーザー音声をテスト音声に使わない。
+- `scripts/prepare-whisper.ps1` は whisper.cpp b5907 の CPU・CUDA 12.4 版をハッシュ照合し、Visual Studio Build Tools の CRT・OpenMP と配置する。GPU 同梱でフォルダー全体は約 1.29 GB。セットアップ用の音声は whisper.cpp の JFK 演説の約6秒。推論が実行できることだけを確認する。`scripts/prepare-test-speech.ps1` で再生成可能。ユーザー音声をテスト音声に使わない。
 - `src-tauri/src/main.rs` がセットアップと録音・処理の排他を管理。Dev データは既存の LocalMeetingNotesDev を使用し、`rust-setup-v1.json` と `rust-models` を追加する。旧設定の cuda 指定を引き継いだ場合、自動 CPU 切替には「自動（GPU優先）」を選択する。旧 Dev と同時に設定を編集しない。
 
 ### Windows Dev の3時間分割と再処理
