@@ -2,6 +2,9 @@
 
 ## Windows・Mac 共通 Rust 版 v1.3.0
 
+- Windows Server 2025 の Actions で WebView2 がデバッグ用ポート指定を反映せず、セットアップ画面が出ていても CDP の接続がタイムアウトした。待ち時間を増やしても解消しない。CI では `verify-windows-ui.ps1` がインストールしたアプリのプロセスに限定して UI Automation を使う。画面遷移中は消えた要素の Name が null になり得る。ローカルの CDP テストと同じ `makeSplitFixture` で6分割の両トラックを生成する。
+- Mac は更新用 ZIP の実物から起動した Stable でも base・Metal 設定の保持と終了後の検証用設定・録音19件の SHA-256 一致を確認した。
+
 - Mac 実機の最終確認は `ef38cc9`。46件成功。Dev の再導入後も Metal 選択を保持し、録音中の ⌘Q は終了確認を経由する。初回の権限ダイアログ、別の Mac、実時間で3時間連続の録音は未確認。テスト用更新鍵と GitHub の正式な配信用鍵を区別する。
 
 - 統合作業は `codex/rust-desktop` で行い、Mac 実機の変更は `codex/rust-mac` から取り込む。Mac では通常の Dev と Stable だけが Stable の `rust-models` を共用する。録音、設定、テスト用プロファイルは分離する。

@@ -53,6 +53,11 @@ Install-MeetingNotesForCI $stable $version "/S /D=$install"
 if ($upgraded -ne (Get-FileHash -LiteralPath $exe).Hash) { throw 'Clean and upgraded executable hashes differ.' }
 $env:LMN_TEST_EXE = $exe
 $node = (Get-Command node.exe).Source
+$env:LMN_SPLIT = Join-Path $env:RUNNER_TEMP '分割 テスト'
+& $node -e 'require("./scripts/test-rust-dev.cjs").makeSplitFixture(process.env.LMN_SPLIT)'
+if ($LASTEXITCODE) { throw 'Fixture failed.' }
 $env:Path = Join-Path $env:SystemRoot 'System32'
-& $node scripts/test-rust-dev.cjs --setup --stable --download
+# WebView2 can ignore debugging flags on hosted runners. Use native accessibility controls.
+$script = Get-Content -LiteralPath 'scripts/verify-windows-ui.ps1' -Raw -Encoding UTF8
+& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -STA -NoProfile -OutputFormat Text -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)))
 if ($LASTEXITCODE) { throw 'Installed app test failed.' }

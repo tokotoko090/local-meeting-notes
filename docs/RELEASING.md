@@ -49,7 +49,7 @@ Rust テストの `three_hour_pcm_boundary_preserves_adjacent_samples` は一時
 
 Windows 配布版は WebView2 と同梱の whisper.cpp を使います。Python、Node.js、FFmpeg の事前インストールは不要です。音声認識モデルは初回に取得します。
 
-GitHub Actions の `windows-clean` は使い捨ての Windows ランナー上で `scripts/verify-rust-windows.ps1` を実行します。ハッシュ照合済みの公開 v1.2.2 を日本語と空白を含む場所に導入し、上書き後の登録先・バージョン・設定と録音の保持を確認します。その後 PATH を System32 に限定し、インストール済みの実行ファイルで `node scripts/test-rust-dev.cjs --setup --stable --download` を実行します。
+GitHub Actions の `windows-clean` は使い捨ての Windows ランナー上で `scripts/verify-rust-windows.ps1` を実行します。ハッシュ照合済みの公開 v1.2.2 を日本語と空白を含む場所に導入し、上書き後の登録先・バージョン・設定と録音の保持を確認します。新規導入後は PATH を System32 に限定し、`scripts/verify-windows-ui.ps1` が Windows UI Automation で初回セットアップ、モデル取得、分割音声の文字起こし、再起動、欠損時の中止と続行を検証します。
 
 この検証はレジストリとショートカットを変更するため、普段使う PC では実行しません。マイク、再生音、CUDA と終了時の更新は実機で別途確認します。
 

@@ -443,4 +443,5 @@ async function launch(run, profile, exerciseApp) {
   }
 }
 
-main().catch(err => { console.error(err); process.exitCode = 1; });
+if (require.main === module) main().catch(err => { console.error(err); process.exitCode = 1; });
+module.exports = { makeSplitFixture };
