@@ -1,9 +1,13 @@
 # Run only on an ephemeral hosted runner with the installed app and a speech fixture.
 $ErrorActionPreference = 'Stop'
-if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'CI only' }
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -and !$env:LMN_TEST_BASE_MODEL) { throw 'Specify a local test model' }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $testRoot = Join-Path $env:RUNNER_TEMP ('profile-' + [guid]::NewGuid())
 [void][IO.Directory]::CreateDirectory($testRoot)
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    [void][IO.Directory]::CreateDirectory((Join-Path $testRoot 'rust-models'))
+    Copy-Item -LiteralPath $env:LMN_TEST_BASE_MODEL -Destination (Join-Path $testRoot 'rust-models/ggml-base.bin')
+}
 [IO.File]::WriteAllText((Join-Path $testRoot '.lmn-test'), '')
 [IO.File]::WriteAllText((Join-Path $testRoot 'settings.json'), '{"model":"base","transcribe_device":"auto","custom":42}')
 $env:LMN_TEST_NO_PREVIEW = '1'
@@ -70,13 +74,13 @@ foreach ($first in @($true, $false)) {
         } else {
             Open-SplitRecording
             Invoke-AppButton '再度文字起こし'
-            [void](Wait-Control 'キャンセル')
+            [void](Wait-Control '戻る')
             Invoke-AppButton '再度文字起こし'
             Invoke-AppButton '中止'
             [void](Wait-Control '再度文字起こし')
             if ((Get-FileHash -LiteralPath $promptPath).Hash -ne $before) { throw 'Cancel changed prompt' }
             Invoke-AppButton '再度文字起こし'
-            [void](Wait-Control 'キャンセル')
+            [void](Wait-Control '戻る')
             Invoke-AppButton '再度文字起こし'
             Invoke-AppButton '残った音声で続行'
             [void](Wait-Control '再度文字起こし' 'Button' 180)
