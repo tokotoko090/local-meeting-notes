@@ -12,9 +12,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   windows:
+    if: false
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +42,6 @@ jobs:
           if-no-files-found: error
 
   windows-clean:
-    needs: windows
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -50,12 +51,15 @@ jobs:
           cache: npm
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 52128407083
           name: windows-x64-installers
           path: release
       - name: 旧版からの更新、初回セットアップと分割録音の文字起こし
         run: ./scripts/verify-rust-windows.ps1
 
   mac:
+    if: false
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4

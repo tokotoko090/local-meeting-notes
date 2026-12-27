@@ -52,6 +52,9 @@ $exe = Join-Path $install 'LocalMeetingNotes.exe'
 Install-MeetingNotesForCI $stable $version "/S /D=$install"
 if ($upgraded -ne (Get-FileHash -LiteralPath $exe).Hash) { throw 'Clean and upgraded executable hashes differ.' }
 $env:LMN_TEST_EXE = $exe
+Get-Service Audiosrv,AudioEndpointBuilder
+Start-Service Audiosrv
+Get-Service Audiosrv,AudioEndpointBuilder
 $node = (Get-Command node.exe).Source
 $env:Path = Join-Path $env:SystemRoot 'System32'
 & $node scripts/test-rust-dev.cjs --setup --stable --download
