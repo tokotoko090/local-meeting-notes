@@ -44,6 +44,9 @@ async function localPort() {
 // Limit DevTools to the WebView2 instance started for this test.
 async function connect(port, child) {
   let probes = 0;
+  console.log('child',child.pid, exe, fs.existsSync(exe), process.env.Path);
+  child.on('error', console.error);
+  child.on('exit', (code,signal)=>console.log('exited',code,signal));
   const target = await waitFor('Tauri webview', async () => {
     if (child.exitCode !== null) throw Error('Test app exited. Close the running instance of this edition first.');
     const pages = await fetch('http://127.0.0.1:' + port + '/json/list', {
@@ -51,10 +54,10 @@ async function connect(port, child) {
     }).then(res => res.json()).catch(() => []);
     if (++probes % 60 === 0) {
       console.log('Waiting', pages.map(p => [p.type, p.url.slice(0, 80)]));
-      console.log(require('node:child_process').execFileSync(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile','-Command','Get-Process LocalMeetingNotes,msedgewebview2,WerFault -ErrorAction SilentlyContinue | Select-Object Name,Id,Responding,MainWindowTitle; exit 0'], {encoding:'utf8'}));
+      console.log(require('node:child_process').execFileSync(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile','-Command','Get-Process -Id '+child.pid+' | Format-List Name,Id,Path,Responding,MainWindowTitle,SessionId; Get-Process msedgewebview2,WerFault -ErrorAction SilentlyContinue | Select-Object Name,Id; Get-CimInstance Win32_Process -Filter "ProcessId='+child.pid+'" | Select-Object Name,ExecutablePath; exit 0'], {encoding:'utf8'}));
     }
     return pages.find(p => p.type === 'page' && /^https?:\/\/tauri\.localhost\//.test(p.url));
-  }, 60000);
+  }, 35000);
   const url = new URL(target.webSocketDebuggerUrl);
   assert.equal(url.protocol, 'ws:');
   assert.equal(Number(url.port), port);
@@ -411,7 +414,7 @@ async function main() {
 async function launch(run, profile, exerciseApp) {
   const port = await localPort();
   const child = spawn(exe, ['--test-profile', profile], {
-    cwd: path.dirname(exe), windowsHide: true, stdio: 'inherit',
+    cwd: path.dirname(exe), windowsHide: false, stdio: 'ignore',
     env: { ...process.env, LMN_TEST_SPLIT_FRAMES: String(rate), LMN_TEST_NO_PREVIEW: record ? '0' : '1',
       WEBVIEW2_USER_DATA_FOLDER: path.join(run, 'webview'),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-gpu --no-first-run --remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port },
