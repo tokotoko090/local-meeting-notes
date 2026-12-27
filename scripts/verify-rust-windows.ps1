@@ -52,14 +52,12 @@ $exe = Join-Path $install 'LocalMeetingNotes.exe'
 Install-MeetingNotesForCI $stable $version "/S /D=$install"
 if ($upgraded -ne (Get-FileHash -LiteralPath $exe).Hash) { throw 'Clean and upgraded executable hashes differ.' }
 $env:LMN_TEST_EXE = $exe
-Get-Service Audiosrv,AudioEndpointBuilder
-Start-Service Audiosrv
-Get-Service Audiosrv,AudioEndpointBuilder
 $node = (Get-Command node.exe).Source
-Get-Item -LiteralPath $exe | Format-List FullName,Length,VersionInfo
-Get-ChildItem -LiteralPath (Join-Path (Get-Item 'Env:ProgramFiles(x86)').Value 'Microsoft\EdgeWebView\Application') -ErrorAction Continue
-Get-Process -Id $PID | Format-List SessionId,Name
-Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge*' -ErrorAction Continue | Select-Object DeveloperToolsAvailability,RemoteDebuggingAllowed
+$env:LMN_SPLIT = Join-Path $env:RUNNER_TEMP '分割 テスト'
+& $node -e 'require("./scripts/test-rust-dev.cjs").makeSplitFixture(process.env.LMN_SPLIT)'
+if ($LASTEXITCODE) { throw 'Fixture failed.' }
 $env:Path = Join-Path $env:SystemRoot 'System32'
-& $node scripts/test-rust-dev.cjs --setup --stable --download
+# WebView2 can ignore debugging flags on hosted runners. Use native accessibility controls.
+$script = Get-Content -LiteralPath 'scripts/verify-windows-ui.ps1' -Raw -Encoding UTF8
+& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -STA -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script)))
 if ($LASTEXITCODE) { throw 'Installed app test failed.' }
