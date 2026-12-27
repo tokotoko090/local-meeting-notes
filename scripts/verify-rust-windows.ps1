@@ -60,5 +60,6 @@ Get-Item -LiteralPath $exe | Format-List FullName,Length,VersionInfo
 Get-ChildItem -LiteralPath (Join-Path (Get-Item 'Env:ProgramFiles(x86)').Value 'Microsoft\EdgeWebView\Application') -ErrorAction Continue
 Get-Process -Id $PID | Format-List SessionId,Name
 Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge*' -ErrorAction Continue | Select-Object DeveloperToolsAvailability,RemoteDebuggingAllowed
+$env:Path = Join-Path $env:SystemRoot 'System32'
 & $node scripts/test-rust-dev.cjs --setup --stable --download
 if ($LASTEXITCODE) { throw 'Installed app test failed.' }

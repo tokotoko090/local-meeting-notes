@@ -44,16 +44,25 @@ async function localPort() {
 // Limit DevTools to the WebView2 instance started for this test.
 async function connect(port, child) {
   let probes = 0;
-  console.log('child',child.pid, exe, fs.existsSync(exe), process.env.Path);
+  console.log('child',child.pid, exe, fs.existsSync(exe), port);
   child.on('error', console.error);
   child.on('exit', (code,signal)=>console.log('exited',code,signal));
   const target = await waitFor('Tauri webview', async () => {
     if (child.exitCode !== null) throw Error('Test app exited. Close the running instance of this edition first.');
     const pages = await fetch('http://127.0.0.1:' + port + '/json/list', {
       signal: AbortSignal.timeout(1000), redirect: 'error',
-    }).then(res => res.json()).catch(() => []);
+    }).then(res => res.json()).catch(e => {if(probes%60===0)console.log('fetch failed',e.message,e.cause?.code);return [];});
     if (++probes % 60 === 0) {
       console.log('Waiting', pages.map(p => [p.type, p.url.slice(0, 80)]));
+      if(probes===60)console.log(require('node:child_process').execFileSync(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile','-Command',[
+        'Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes',
+        '$app=Get-Process -Id '+child.pid,
+        '$el=[Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)',
+        '$el.Current.ClassName',
+        '$el.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | Select-Object -First 15 | ForEach-Object { $_.Current.Name }',
+        'Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq '+child.pid+' -or $_.Name -match "webview" } | Select-Object Name,ProcessId,ParentProcessId,CommandLine | Format-List',
+        'netstat -ano | Select-String ":'+port+' "',
+        'exit 0'].join(';')], {encoding:'utf8'}));
       console.log(require('node:child_process').execFileSync(process.env.SystemRoot+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', ['-NoProfile','-Command','Get-Process -Id '+child.pid+' | Format-List Name,Id,Path,Responding,MainWindowTitle,SessionId; Get-Process msedgewebview2,WerFault -ErrorAction SilentlyContinue | Select-Object Name,Id; Get-CimInstance Win32_Process -Filter "ProcessId='+child.pid+'" | Select-Object Name,ExecutablePath; exit 0'], {encoding:'utf8'}));
     }
     return pages.find(p => p.type === 'page' && /^https?:\/\/tauri\.localhost\//.test(p.url));
@@ -417,7 +426,7 @@ async function launch(run, profile, exerciseApp) {
     cwd: path.dirname(exe), windowsHide: false, stdio: 'ignore',
     env: { ...process.env, LMN_TEST_SPLIT_FRAMES: String(rate), LMN_TEST_NO_PREVIEW: record ? '0' : '1',
       WEBVIEW2_USER_DATA_FOLDER: path.join(run, 'webview'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-gpu --no-first-run --remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port },
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-address=127.0.0.1 --remote-debugging-port=' + port },
   });
   const exit = once(child, 'exit');
   let web;
