@@ -54,6 +54,7 @@ function build(staging) {
     fs.copyFileSync(path.join(icons, file), path.join(resources, file));
   }
   fs.copyFileSync('THIRD_PARTY_NOTICES.md', path.join(resources, 'THIRD_PARTY_NOTICES.md'));
+  run(process.execPath, 'scripts/prepare-notices.cjs', path.join(resources, 'notices'), 'aarch64-apple-darwin');
   const engine = path.join(resources, 'resources', 'mac');
   fs.mkdirSync(engine, { recursive: true });
   fs.copyFileSync('src-tauri/resources/test.wav', path.join(resources, 'resources/test.wav'));

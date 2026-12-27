@@ -216,13 +216,42 @@ fn align(
     }
     let skip = r.end(i).saturating_sub(frame) as usize * (i + 1);
     r.pad(i, frame);
-    r.pending[i].extend(samples.skip(skip));
+    let chunk: Vec<_> = samples.skip(skip).collect();
+    r.pending[i].extend(r.converters[i].convert(&chunk));
     r.drain()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_part_requires_new_approval_after_further_damage() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let app = crate::App::new(root.to_owned(), root.join("resources")).unwrap();
+        let folder = crate::data::new_recording(&app.lock().settings).unwrap();
+        let cfg = |channels| StreamConfig {
+            channels,
+            sample_rate: cpal::SampleRate(RATE as u32),
+            buffer_size: cpal::BufferSize::Default,
+        };
+        let mut r = Recorder::new(&folder, RATE, &cfg(1), &cfg(2)).unwrap();
+        for i in 0..2 {
+            align(&mut r, i, 0, std::iter::repeat_n(1, 144000 * (i + 1))).unwrap();
+        }
+        r.finish().unwrap();
+        std::fs::remove_file(folder.join("system_002.wav")).unwrap();
+        app.process(&folder, None).unwrap();
+        let original = app.lock().pending.take().unwrap();
+        assert_eq!(original.warnings.len(), 1);
+        assert!(original.warnings[0].contains("system_002.wav"));
+        assert_eq!(original.system[1].start_frame, 2 * RATE);
+        std::fs::remove_file(folder.join("mic_003.wav")).unwrap();
+        app.process(&folder, Some(original)).unwrap();
+        assert_eq!(app.lock().pending.as_ref().unwrap().warnings.len(), 2);
+        assert!(!folder.join("transcript.md").exists());
+    }
+
     #[test]
     #[ignore = "Requires compiled MeetingAudio"]
     fn swift_pcm_to_split_wav() {

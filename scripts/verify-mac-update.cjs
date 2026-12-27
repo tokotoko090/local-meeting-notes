@@ -37,6 +37,20 @@ async function verify(root) {
   }
   const check = () => exec('/usr/bin/codesign', ['--verify', '--strict', '--deep', bundle]);
   await check();
+  const resources = path.join(bundle, 'Contents/Resources');
+  const notices = await fs.readFile(path.join(resources, 'notices/dependencies.txt'), 'utf8');
+  for (const dependency of ['tauri', 'block2', 'objc2', 'react']) {
+    assert.ok(notices.includes(dependency + ' '), 'Missing notice for ' + dependency);
+  }
+  assert.equal(await sha(path.join(resources, 'resources/mac/LICENSE-whisper.cpp.txt')),
+    await sha('src-tauri/resources/mac/LICENSE-whisper.cpp.txt'));
+  // Keep simulated legacy data next to the update directory, outside the app.
+  const settings = path.join(root, 'settings.json');
+  const recording = path.join(root, 'output', 'テスト', 'mic.wav');
+  await fs.mkdir(path.dirname(recording), { recursive: true });
+  await fs.copyFile(path.join(resources, 'resources/test.wav'), recording);
+  await fs.writeFile(settings, JSON.stringify({ model: 'base', transcribe_device: 'mlx' }));
+  const before = await Promise.all([sha(settings), sha(recording)]);
   const original = await sha(executable);
   const infoHash = await sha(plist);
   const publicKey = process.env.LMN_MAC_UPDATE_PUBLIC_KEY;
@@ -91,6 +105,7 @@ async function verify(root) {
   await check();
   assert.equal(await sha(plist), infoHash);
   assert.equal(await sha(executable), original);
+  assert.deepEqual(await Promise.all([sha(settings), sha(recording)]), before);
   for (const file of [archive, path.join(updates, 'applying'), path.join(updates, 'update-error.txt')]) {
     await assert.rejects(fs.stat(file), { code: 'ENOENT' });
   }

@@ -24,8 +24,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU16, Ordering},
-    mpsc::{self, SyncSender},
-    Arc, OnceLock,
+    mpsc, Arc, OnceLock,
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -43,6 +42,7 @@ pub struct Levels {
     pub error: Option<String>,
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 const LABELS: [&str; 2] = ["マイク", "PC音声"];
 const RATE: u64 = 48_000;
 pub const PART_FRAMES: u64 = RATE * 3 * 60 * 60;
@@ -211,16 +211,18 @@ impl Drop for Session {
     }
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 struct Packet {
     index: usize,
     time: Duration,
     samples: Vec<i16>,
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 fn receive(
     state: &State,
     index: usize,
-    tx: Option<&SyncSender<Packet>>,
+    tx: Option<&mpsc::SyncSender<Packet>>,
     time: Duration,
     samples: impl ExactSizeIterator<Item = i16>,
 ) {
@@ -255,7 +257,7 @@ fn open(
     device: Device,
     index: usize,
     state: Arc<State>,
-    tx: Option<SyncSender<Packet>>,
+    tx: Option<mpsc::SyncSender<Packet>>,
 ) -> Result<(Stream, StreamConfig), String> {
     let label = LABELS[index];
     let format = if index == 0 {
@@ -320,6 +322,7 @@ struct Track {
 // Allow space for either the standard or the extensible WAV header.
 const MAX_SAMPLES: u64 = (u32::MAX as u64 - 128) / 2;
 
+#[cfg(any(test, not(target_os = "macos")))]
 fn missing_frames(time: Duration, rate: u64, written: u64, tolerance_ms: u64) -> u64 {
     // Calculate the position from the original timestamp, not the sum of
     // rounded packet lengths. Fractional frames must not drift over hours.
@@ -446,6 +449,7 @@ impl Recorder {
         self.pending[source].extend(std::iter::repeat_n(0, gap as usize * (source + 1)));
     }
 
+    #[cfg(any(test, not(target_os = "macos")))]
     fn save(&mut self, packet: Packet) -> Result<(), String> {
         let i = packet.index;
         if i == 1 {

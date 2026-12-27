@@ -591,6 +591,34 @@ fn main() {
             } else {
                 "LocalMeetingNotesDev"
             });
+            #[cfg(target_os = "macos")]
+            {
+                // AppKit's default Quit item terminates directly, bypassing
+                // the recording/edit guard and the idle update handoff.
+                let menu = tauri::menu::Menu::default(app.handle())?;
+                if let Some(sub) = menu.items()?.first().and_then(|m| m.as_submenu()) {
+                    if let Some(last) = sub.items()?.len().checked_sub(1) {
+                        sub.remove_at(last)?;
+                    }
+                    sub.append(&tauri::menu::MenuItem::with_id(
+                        app,
+                        "lmn-quit",
+                        "Local Meeting Notes を終了",
+                        true,
+                        Some("Cmd+Q"),
+                    )?)?;
+                }
+                app.set_menu(menu)?;
+                app.on_menu_event(|handle, event| {
+                    if event.id().as_ref() == "lmn-quit" {
+                        if let Some(win) = handle.get_webview_window("main") {
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                            let _ = win.close();
+                        }
+                    }
+                });
+            }
             let root = profile(default)?;
             #[cfg(feature = "stable")]
             if update::applying(&root) {
