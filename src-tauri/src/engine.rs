@@ -29,6 +29,11 @@ fn manifest(name: &str) -> Result<(u64, &'static str)> {
             1533763059,
             "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
         )),
+        #[cfg(target_os = "macos")]
+        "large-v3" => Ok((
+            3095033483,
+            "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+        )),
         "large-v3-turbo" => Ok((
             1624555275,
             "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
@@ -37,20 +42,46 @@ fn manifest(name: &str) -> Result<(u64, &'static str)> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub const GPU: &str = "metal";
+#[cfg(not(target_os = "macos"))]
+pub const GPU: &str = "cuda";
+
+// The arm64 binary contains both backends, including the Metal kernels.
+#[cfg(target_os = "macos")]
+fn cli(resources: &Path, _device: &str) -> PathBuf {
+    resources.join("mac/whisper-cli")
+}
+
+#[cfg(not(target_os = "macos"))]
 fn cli(resources: &Path, device: &str) -> PathBuf {
     resources
         .join(if device == "cuda" { "gpu" } else { "cpu" })
         .join("whisper-cli.exe")
 }
 
+// Keep Dev settings independent while reusing the same verified GGML weights.
+// Only remap the standard Dev location. Never redirect an isolated test profile
+// to another profile, even if it mirrors the standard directory names.
+fn models_dir(root: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if root.ends_with("Library/Application Support/Local Meeting Notes (Dev)")
+        && matches!(root.join(".lmn-test").try_exists(), Ok(false))
+    {
+        return root
+            .with_file_name("Local Meeting Notes")
+            .join("rust-models");
+    }
+    root.join("rust-models")
+}
+
 pub fn ready(resources: &Path, root: &Path, model: &str, device: &str) -> bool {
     let Ok((size, _)) = manifest(model) else {
         return false;
     };
-    matches!(device, "auto" | "cuda" | "cpu")
+    matches!(device, "auto" | GPU | "cpu")
         && cli(resources, device).is_file()
-        && root
-            .join("rust-models")
+        && models_dir(root)
             .join(format!("ggml-{model}.bin"))
             .metadata()
             .is_ok_and(|m| m.is_file() && m.len() == size)
@@ -148,7 +179,7 @@ pub fn prepare(
     device: &str,
     progress: Progress<'_>,
 ) -> Result<String> {
-    let models = root.join("rust-models");
+    let models = models_dir(root);
     ensure_model(&models, model, progress)?;
     progress("テスト音声で文字起こしを確認しています。".into());
     let (_, used) = run(
@@ -192,7 +223,7 @@ pub fn transcribe(
     }
     run(
         resources,
-        &root.join("rust-models"),
+        &models_dir(root),
         model,
         device,
         parts,
@@ -279,7 +310,12 @@ fn infer(
         ));
     }
     // whisper.cpp can exit successfully after silently falling back to CPU.
-    if device == "cuda" && !cuda_used(&String::from_utf8_lossy(&output.stderr)) {
+    if device == GPU && !gpu_used(&String::from_utf8_lossy(&output.stderr)) {
+        #[cfg(target_os = "macos")]
+        return Err(
+            "Metalで実行できません。処理デバイスを自動またはCPUに変更してください。".into(),
+        );
+        #[cfg(not(target_os = "macos"))]
         return Err("CUDAで実行できません。GPUとドライバーを確認してください。".into());
     }
     let result = fs::read(scratch.join(format!("{device}.json")))
@@ -287,7 +323,18 @@ fn infer(
     parse_json(&result, offset)
 }
 
-fn cuda_used(stderr: &str) -> bool {
+#[cfg(target_os = "macos")]
+fn gpu_used(stderr: &str) -> bool {
+    // b5907 reports MTL0 on Apple Silicon even when other Metal diagnostics
+    // are disabled. Detect actual backend selection, not device discovery.
+    stderr
+        .lines()
+        .any(|line| line.contains("using MTL") && line.contains(" backend"))
+        && !stderr.contains("failed to initialize MTL")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn gpu_used(stderr: &str) -> bool {
     stderr
         .lines()
         .any(|line| line.contains("using CUDA") && line.contains(" backend"))
@@ -304,8 +351,8 @@ fn run(
     progress: Progress<'_>,
 ) -> Result<(Vec<Segment>, String)> {
     let mut mode = match device {
-        "auto" if !cli(resources, "cuda").is_file() => "cpu",
-        "auto" | "cuda" => "cuda",
+        "auto" if !cli(resources, GPU).is_file() => "cpu",
+        "auto" | GPU => GPU,
         "cpu" => "cpu",
         _ => return Err("処理デバイスの設定が不正です。".into()),
     };
@@ -335,11 +382,11 @@ fn run(
         };
         match attempt(mode) {
             Ok(lines) => {
-                used_gpu |= mode == "cuda";
+                used_gpu |= mode == GPU;
                 used_cpu |= mode == "cpu";
                 result.extend(lines)
             }
-            Err(e) if mode == "cuda" && device == "auto" => {
+            Err(e) if mode == GPU && device == "auto" => {
                 progress(format!("{e} CPU に切り替えます。"));
                 mode = "cpu";
                 result.extend(attempt(mode)?);
@@ -352,12 +399,12 @@ fn run(
         return Err("テスト音声に有効な音がありません。".into());
     }
     let runtime = match (used_gpu, used_cpu) {
-        (true, true) => "cuda+cpu",
-        (true, false) => "cuda",
-        (false, true) => "cpu",
-        _ => "",
+        (true, true) => format!("{GPU}+cpu"),
+        (true, false) => GPU.to_owned(),
+        (false, true) => "cpu".to_owned(),
+        _ => String::new(),
     };
-    Ok((result, runtime.to_owned()))
+    Ok((result, runtime))
 }
 
 // Stream downmix and conversion. Represent one source frame as 16,000 ticks;
@@ -542,6 +589,24 @@ impl<'a> Mono<'a> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_standard_mac_profiles_share_weights() {
+        let tmp = tempfile::tempdir().unwrap();
+        let support = tmp.path().join("Library/Application Support");
+        let stable = support.join("Local Meeting Notes");
+        let dev = support.join("Local Meeting Notes (Dev)");
+        fs::create_dir_all(&dev).unwrap();
+        let cache = stable.join("rust-models");
+        assert_eq!(models_dir(&stable), cache);
+        assert_eq!(models_dir(&dev), cache);
+        let other = tmp.path().join("Local Meeting Notes (Dev)");
+        assert_eq!(models_dir(&other), other.join("rust-models"));
+        File::create(dev.join(".lmn-test")).unwrap();
+        assert_eq!(models_dir(&dev), dev.join("rust-models"));
+        assert!(!stable.exists());
+    }
+
     #[test]
     fn empty_legacy_track_does_not_require_a_model() {
         let dir = tempfile::tempdir().unwrap();
@@ -576,11 +641,53 @@ mod tests {
         assert!(parse_json(b"{}", 0.).is_err());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cpu_fallback_does_not_report_metal_success() {
+        assert!(gpu_used("whisper_backend_init_gpu: using MTL0 backend"));
+        assert!(!gpu_used("ggml_metal_device_init: found device MTL0"));
+        assert!(!gpu_used(
+            "using MTL0 backend\nfailed to initialize MTL0 backend"
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "Requires Apple Silicon, prepared whisper-cli and LMN_TEST_BASE_MODEL"]
+    fn mac_setup_recognizes_japanese_on_metal_and_cpu() {
+        let Some(model) = std::env::var_os("LMN_TEST_BASE_MODEL") else {
+            return;
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("会議 テスト");
+        let models = root.join("rust-models");
+        fs::create_dir_all(&models).unwrap();
+        let target = models.join("ggml-base.bin");
+        fs::copy(model, &target).unwrap();
+        let (size, hash) = manifest("base").unwrap();
+        // Fail locally instead of downloading a different test model.
+        verify_stream(
+            File::open(&target).unwrap(),
+            std::io::sink(),
+            size,
+            hash,
+            &|_| {},
+        )
+        .unwrap();
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
+        for device in ["cpu", "metal", "auto"] {
+            let runtime = prepare(&resources, &root, "base", device, &|_| {}).unwrap();
+            assert_eq!(runtime, if device == "cpu" { "cpu" } else { "metal" });
+        }
+        assert_eq!(fs::read_dir(models).unwrap().count(), 1);
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn cpu_fallback_does_not_report_cuda_success() {
-        assert!(cuda_used("whisper_backend_init_gpu: using CUDA0 backend"));
-        assert!(!cuda_used("whisper_backend_init_gpu: no GPU found"));
-        assert!(!cuda_used(
+        assert!(gpu_used("whisper_backend_init_gpu: using CUDA0 backend"));
+        assert!(!gpu_used("whisper_backend_init_gpu: no GPU found"));
+        assert!(!gpu_used(
             "using CUDA0 backend\nfailed to initialize CUDA0 backend"
         ));
     }

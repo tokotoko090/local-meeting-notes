@@ -1,12 +1,22 @@
-//! Windows capture. A single worker owns both CPAL streams and WAV writers.
+//! Shared recorder and Windows capture. A single worker owns both CPAL streams and WAV writers.
 //! Audio callbacks only meter and enqueue PCM; the worker can always stop even
 //! when WASAPI loopback is completely silent and never calls its callback.
 mod convert;
+#[cfg(target_os = "macos")]
+mod mac;
 use crate::parts;
 use convert::Converter;
+#[cfg(not(target_os = "macos"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+#[cfg(target_os = "macos")]
+use cpal::StreamConfig;
+#[cfg(not(target_os = "macos"))]
 use cpal::{Device, Host, SampleFormat, Stream, StreamConfig};
 use hound::{WavSpec, WavWriter};
+#[cfg(target_os = "macos")]
+use mac::capture;
+#[cfg(target_os = "macos")]
+pub use mac::devices;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -37,6 +47,7 @@ const LABELS: [&str; 2] = ["マイク", "PC音声"];
 const RATE: u64 = 48_000;
 pub const PART_FRAMES: u64 = RATE * 3 * 60 * 60;
 
+#[cfg(not(target_os = "macos"))]
 fn endpoints(host: &Host, index: usize) -> Result<Vec<(String, Device)>, String> {
     let devices = if index == 0 {
         host.input_devices()
@@ -58,6 +69,7 @@ fn endpoints(host: &Host, index: usize) -> Result<Vec<(String, Device)>, String>
     Ok(result)
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn devices() -> Result<Devices, String> {
     let host = cpal::default_host();
     let names = |i| -> Result<Vec<String>, String> {
@@ -69,6 +81,7 @@ pub fn devices() -> Result<Devices, String> {
     })
 }
 
+#[cfg(not(target_os = "macos"))]
 fn select(host: &Host, index: usize, name: &str) -> Result<Device, String> {
     let device = if !name.is_empty() {
         endpoints(host, index)?
@@ -133,8 +146,9 @@ impl Session {
         let (ready_tx, ready_rx) = mpsc::channel();
         let names = [mic.to_owned(), system.to_owned()];
         let dir = folder.map(Path::to_owned);
+        let interactive = cfg!(target_os = "macos") && dir.is_some();
         let worker = thread::Builder::new()
-            .name("wasapi-capture".to_owned())
+            .name("audio-capture".to_owned())
             .spawn(move || {
                 if let Err(e) = capture(&worker_state, names, dir, limit, &ready_tx) {
                     worker_state.fail(e.clone());
@@ -142,7 +156,7 @@ impl Session {
                 }
             })
             .map_err(|e| e.to_string())?;
-        match ready_rx.recv_timeout(Duration::from_secs(12)) {
+        match ready_rx.recv_timeout(Duration::from_secs(if interactive { 120 } else { 12 })) {
             Ok(Ok(())) => Ok(Self {
                 state,
                 worker: Some(worker),
@@ -235,6 +249,7 @@ fn receive(
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn open(
     device: Device,
     index: usize,
@@ -487,6 +502,7 @@ impl Recorder {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn capture(
     state: &Arc<State>,
     names: [String; 2],
