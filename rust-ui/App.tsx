@@ -3,6 +3,7 @@ import { AlertCircle, AudioLines, CheckCircle2, FolderOpen, LockKeyhole, Setting
 import icon from "../native/macos/AppIcon-preview.png";
 import { api, type Settings, type Status } from "./api";
 import Recorder from "./Recorder";
+import UpdateSettings from "./UpdateSettings";
 import { Browse, MissingAudio, Preferences, PromptDialog, Result, Working } from "./Workspace";
 
 type Page = "record" | "saved" | "settings";
@@ -20,6 +21,7 @@ export default function App() {
   const [path, change] = useState("");
   const [sources, setSources] = useState({mic: "", system: ""});
   const [draft, edit] = useState<Settings>();
+  const [updateDraft, editUpdate] = useState<boolean>();
   const [prompt, editPrompt] = useState<string>();
   const working = useRef(false);
   const preparing = useRef(false);
@@ -35,7 +37,7 @@ export default function App() {
         if (preparing.current && current.phase === "idle") {
           preparing.current = false;
           if (current.ready && !current.error) {
-            edit(undefined); setPage("record"); tell("セットアップが完了しました。");
+            edit(undefined); editUpdate(undefined); setPage("record"); tell("セットアップが完了しました。");
           }
         }
         update(current);
@@ -97,6 +99,7 @@ export default function App() {
   const confirming = s?.phase === "confirming";
   const meeting = s?.meeting;
   const dirty = (prompt !== undefined && prompt !== meeting?.prompt) ||
+    (s?.stable && updateDraft !== undefined && updateDraft !== s.autoUpdate) ||
     !!(draft && s && (Object.keys(draft) as (keyof Settings)[]).some(k => draft[k] !== s.settings[k]));
   const monitor = s?.ready && !busy && !meeting && page === "record";
 
@@ -150,24 +153,25 @@ export default function App() {
     guard(() => void run(async () => {
       if (meeting || s?.error) await api.clear();
       if (meeting) change(meeting.folder);
-      editPrompt(undefined); edit(undefined);
+      editPrompt(undefined); edit(undefined); editUpdate(undefined);
       setPage(target);
     }));
   }
 
   function apply(settings: Settings) {
     if (!s) return;
+    const autoUpdate = s.stable ? updateDraft ?? s.autoUpdate : undefined;
     void run(async () => {
       const retest = !s.ready || settings.model !== s.settings.model ||
         settings.transcribe_device !== s.settings.transcribe_device;
       if (retest) {
-        await api.setup(settings);
+        await api.setup(settings, autoUpdate);
         preparing.current = true;
         return;
       }
-      await api.save(settings);
+      await api.save(settings, autoUpdate);
       tell("設定を保存しました。");
-      edit(undefined); setPage("record");
+      edit(undefined); editUpdate(undefined); setPage("record");
     });
   }
 
@@ -203,10 +207,6 @@ export default function App() {
       </nav>}
     </header>
     <main>
-      {s?.stable && config && !busy && s.updateError && <details className="warning update-error">
-        <summary>アプリを更新できませんでした。次回の起動時に再確認します。</summary>
-        <p>{s.updateError}</p>
-      </details>}
       {message && <div role="alert" className="alert">
         <AlertCircle size={18} /><span>{message}</span>
         {!connectionError && !(meeting && s?.error) && <button className="quiet" aria-label="エラーを閉じる"
@@ -219,7 +219,12 @@ export default function App() {
        busy && !recording ? <Working status={s} /> :
        config && prefs && !recording ? <Preferences status={s} prefs={prefs} edit={edit} pending={locked}
           pick={() => void run(async () => { const selected = await api.pick(); if (selected) edit({...prefs,output_root:selected}); })}
-          submit={() => apply(prefs)} cancel={() => go("record")} /> :
+          submit={() => apply(prefs)} cancel={() => go("record")}>
+          {s.stable && s.ready && <UpdateSettings status={s} pending={locked}
+            enabled={updateDraft ?? s.autoUpdate} edit={editUpdate}
+            request={action => void run(() => api.update(action))}
+            restart={() => guard(() => void run(api.restart))} />}
+       </Preferences> :
        meeting && !recording ? <Result meeting={meeting} key={meeting.folder} pending={locked}
           reveal={() => void run(() => api.reveal(meeting.folder))} prompt={current} edit={editPrompt}
           save={copy => void run(async () => {
@@ -246,7 +251,7 @@ export default function App() {
           })} />}
     </main>
     <footer>
-      {s?.stable && s.updateVersion
+      {s?.stable && s.updateState === "ready" && s.updateScheduled && s.updateVersion
         ? <span className="update-ready" role="status"><CheckCircle2 size={14} />終了時に v{s.updateVersion.replace(/^v/, "")} に更新します</span>
         : <span><LockKeyhole size={13} />音声はこのPC内で処理・保存</span>}
       {s?.ready && <span title={s.settings.output_root}>{s.device.toUpperCase()}

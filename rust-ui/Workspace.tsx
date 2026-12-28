@@ -33,7 +33,8 @@ function FolderField({ value, change, pick, disabled, label }: {
   </div>;
 }
 
-export function Preferences({ status, prefs, edit, pending, pick, submit, cancel }: {
+export function Preferences({ status, prefs, edit, pending, pick, submit, cancel, children }: {
+  children?: React.ReactNode;
   status: Status; prefs: Settings; edit: (p: Settings) => void; pending: boolean;
   pick: () => void; submit: () => void; cancel: () => void;
 }) {
@@ -79,6 +80,7 @@ export function Preferences({ status, prefs, edit, pending, pick, submit, cancel
         <textarea id="template" spellCheck={false} disabled={pending} value={prefs.prompt_template}
           onChange={e => edit({...prefs, prompt_template:e.target.value})} />
       </div>}
+      {children}
       {(!status.devices.mic.length || !status.devices.system.length) && <p className="warning">
         音声機器が見つかりません。録音する前にマイクと再生デバイスの接続を確認してください。
       </p>}

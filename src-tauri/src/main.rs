@@ -8,6 +8,8 @@ mod mac_update;
 mod parts;
 #[cfg(feature = "stable")]
 mod update;
+#[cfg(feature = "stable")]
+mod update_control;
 use data::Settings;
 use serde_json::{json, Value};
 use std::{
@@ -22,10 +24,6 @@ type Result<T = ()> = std::result::Result<T, String>;
 type Shared = Arc<App>;
 
 struct App {
-    #[cfg(feature = "stable")]
-    update: std::sync::OnceLock<Result<Option<update::Prepared>>>,
-    #[cfg(feature = "stable")]
-    attempted_update: std::sync::atomic::AtomicBool,
     root: PathBuf,
     resources: PathBuf,
     inner: Mutex<Inner>,
@@ -49,6 +47,8 @@ struct Recording {
     auto: bool,
 }
 struct Inner {
+    #[cfg(feature = "stable")]
+    updates: update_control::Updates,
     settings: Settings,
     device: String,
     phase: Phase,
@@ -135,13 +135,10 @@ impl App {
             system: vec![],
         });
         Ok(Arc::new(Self {
-            #[cfg(feature = "stable")]
-            update: std::sync::OnceLock::new(),
-            #[cfg(feature = "stable")]
-            attempted_update: Default::default(),
-            root,
             resources,
             inner: Mutex::new(Inner {
+                #[cfg(feature = "stable")]
+                updates: update_control::Updates::new(&root),
                 settings,
                 device,
                 devices,
@@ -155,6 +152,7 @@ impl App {
                 meeting: None,
                 pending: None,
             }),
+            root,
         }))
     }
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -193,7 +191,7 @@ impl App {
             s.error = result.err().unwrap_or_default();
         });
     }
-    fn setup(self: &Arc<Self>, settings: Settings) -> Result {
+    fn setup(self: &Arc<Self>, settings: Settings, auto_update: Option<bool>) -> Result {
         {
             let mut s = self.lock();
             s.idle()?;
@@ -209,12 +207,26 @@ impl App {
                 &settings.transcribe_device,
                 &|p| app.progress(p),
             )?;
-            app.persist(&settings, &device)?;
             let mut s = app.lock();
+            app.save_preferences(&mut s, &settings, &device, auto_update)?;
             s.settings = settings;
             s.device = device;
             Ok(())
         });
+        Ok(())
+    }
+    fn save_preferences(
+        &self,
+        state: &mut Inner,
+        settings: &Settings,
+        device: &str,
+        auto_update: Option<bool>,
+    ) -> Result {
+        #[cfg(not(feature = "stable"))]
+        let _ = (state, auto_update);
+        self.persist(settings, device)?;
+        #[cfg(feature = "stable")]
+        state.updates.save(&self.root, auto_update)?;
         Ok(())
     }
     fn process(&self, folder: &Path, approved: Option<parts::Plan>) -> Result {
@@ -331,20 +343,6 @@ impl App {
 
 #[tauri::command]
 async fn status(app: State<'_, Shared>) -> Result<Value> {
-    #[cfg(feature = "stable")]
-    let (version, error) = match app.update.get() {
-        Some(Ok(Some(p)))
-            if !app
-                .attempted_update
-                .load(std::sync::atomic::Ordering::Relaxed) =>
-        {
-            (Some(&p.version), None)
-        }
-        Some(Err(e)) => (None, Some(e)),
-        _ => (None, None),
-    };
-    #[cfg(not(feature = "stable"))]
-    let (version, error) = (None::<String>, None::<String>);
     let s = app.lock();
     let levels = s
         .recording
@@ -357,23 +355,27 @@ async fn status(app: State<'_, Shared>) -> Result<Value> {
             system: 0.,
             error: None,
         });
-    Ok(
-        json!({"mac":cfg!(target_os="macos"),"settings":s.settings,"default_template":data::default_template(),
+    let status = json!({"mac":cfg!(target_os="macos"),"settings":s.settings,"default_template":data::default_template(),
         "stable":cfg!(feature="stable"),"version":env!("CARGO_PKG_VERSION"),
-        "updateVersion":version,"updateError":error,
         "ready":!s.device.is_empty(),"device":s.device,"devices":s.devices,
         "phase":s.phase,"progress":s.progress,"error":s.error,"monitoring":s.preview.is_some(),
         "levels":levels,"elapsed":s.recording.as_ref().map(|r|r.started.elapsed().as_secs()).unwrap_or(0),
         "warnings":s.pending.as_ref().map(|p|p.warnings.as_slice()).unwrap_or_default(),
-        "meeting":s.meeting}),
-    )
+        "meeting":s.meeting});
+    #[cfg(feature = "stable")]
+    let status = s.updates.status(status);
+    Ok(status)
 }
 #[tauri::command]
-fn setup_environment(app: State<Shared>, settings: Settings) -> Result {
-    app.setup(settings)
+fn setup_environment(app: State<Shared>, settings: Settings, auto_update: Option<bool>) -> Result {
+    app.setup(settings, auto_update)
 }
 #[tauri::command]
-async fn save_settings(app: State<'_, Shared>, settings: Settings) -> Result {
+async fn save_settings(
+    app: State<'_, Shared>,
+    settings: Settings,
+    auto_update: Option<bool>,
+) -> Result {
     let mut s = app.lock();
     s.available()?;
     if s.settings.model != settings.model
@@ -382,7 +384,8 @@ async fn save_settings(app: State<'_, Shared>, settings: Settings) -> Result {
         return Err("モデルまたは処理方法を変更したら、もう一度セットアップしてください。".into());
     }
     data::check_output(&settings)?;
-    app.persist(&settings, &s.device)?;
+    let device = s.device.clone();
+    app.save_preferences(&mut s, &settings, &device, auto_update)?;
     s.settings = settings;
     Ok(())
 }
@@ -533,19 +536,26 @@ fn minimize(window: tauri::Window) -> Result {
     window.minimize().map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn exit_app(window: tauri::Window, app: State<'_, Shared>) -> Result {
+fn update_action(window: tauri::WebviewWindow, app: State<Shared>, action: String) -> Result {
+    #[cfg(feature = "stable")]
+    {
+        update_control::start(app.inner().clone(), window, &action, false)
+    }
+    #[cfg(not(feature = "stable"))]
+    {
+        let _ = (window, app, action);
+        Err("Stable 版でのみ利用できます。".into())
+    }
+}
+#[tauri::command]
+async fn exit_app(window: tauri::Window, app: State<'_, Shared>, restart: Option<bool>) -> Result {
     let mut s = app.lock();
     s.idle()?;
     #[cfg(feature = "stable")]
-    if let Some(Ok(Some(p))) = app.update.get() {
-        if !app
-            .attempted_update
-            .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            p.launch().map_err(|e| {
-                format!("更新を開始できませんでした。もう一度閉じると更新せずに終了します。{e}")
-            })?;
-        }
+    s.updates.launch(restart.unwrap_or_default())?;
+    #[cfg(not(feature = "stable"))]
+    if restart == Some(true) {
+        return Err("更新は利用できません。".into());
     }
     s.pause();
     drop(s);
@@ -631,22 +641,8 @@ fn main() {
             let win = app.get_webview_window("main").unwrap();
             #[cfg(feature = "stable")]
             if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--test-profile"))
-                && update::enabled(&state.root)
             {
-                let updater = state.clone();
-                let view = win.clone();
-                thread::spawn(move || {
-                    let result = update::prepare(&updater.root).and_then(|candidate| {
-                        if candidate.is_none() && update::previous_failure(&updater.root) {
-                            return Err(
-                                "前回の更新に失敗しました。現在のバージョンで続行します。".into()
-                            );
-                        }
-                        Ok(candidate)
-                    });
-                    let _ = updater.update.set(result);
-                    let _ = view.eval("window.dispatchEvent(new Event('lmn-update'))");
-                });
+                let _ = update_control::start(state.clone(), win.clone(), "check", true);
             }
             // WebView timers can be suspended when minimized. Own audio lifetime on the native side.
             thread::spawn(move || loop {
@@ -677,6 +673,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             status,
+            update_action,
             setup_environment,
             save_settings,
             monitor,
@@ -732,7 +729,7 @@ mod tests {
         let blocked = root.join("not-a-directory");
         fs::write(&blocked, "test").unwrap();
         settings.output_root = blocked.to_string_lossy().into_owned();
-        app.setup(settings).unwrap();
+        app.setup(settings, None).unwrap();
         for _ in 0..200 {
             if app.lock().phase == Phase::Idle {
                 break;

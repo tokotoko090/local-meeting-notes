@@ -1,5 +1,15 @@
 # Repository handoff
 
+## Stable v1.3.1 のアップデート設定（2026-12-28）
+
+- 下記の隔離テストに `--check-update` を加えると、再起動後に実際の GitHub Releases を手動確認する。`.validation/rust-ui-o3pFsx/update-result.png` は自動更新オフ、v1.3.0、最新版の表示を確認した画面。更新フォルダには設定ファイルのみで、取得・適用は開始されなかった。
+
+- `codex/stable-update-settings` は `origin/master` の `38cdfc1` から分岐。v1.3.0 からの更新は旧版の終了時適用を使う。新しい即時再起動は v1.3.1 導入後から利用可能。設定画面は `rust-ui/UpdateSettings.tsx`、保存前の値と終了確認は `App.tsx`。通常保存とモデル再準備の両方で `autoUpdate` を渡し、既存の `updates/preferences.json` の enabled を引き継ぐ。
+- `src-tauri/src/update_control.rs` が確認、取得、終了時の適用予約を管理。自動更新オフで保存すると進行中の取得が完了しても適用は保留。手動の予約で設定をオンに戻さない。再起動後は再確認・取得時にキャッシュを検証して再利用する。即時更新だけ Windows は `-Restart`、Mac は `--apply-and-restart` を渡す。通常終了時と失敗時は再起動しない。
+- `cargo test --release --locked --offline --manifest-path src-tauri/Cargo.toml --features stable` は44件、同じコマンドで feature 指定なしは35件成功。各4件は既存の実機・大容量テスト等で無効。画面は `npm.cmd run build:rust-ui` 後 `node_modules\.bin\electron.cmd scripts/test-update-ui.cjs --preview` で Dev と Stable の通常幅・最小幅をモック検証。Electron が制限環境で終了コード -2147483645 になる場合は通常のデスクトップ環境で実行する。
+- Windows で既存 Stable が動作中の場合、`--test-profile` だけでは多重起動防止を回避できない。今回の隔離用コピーは `.validation/update-settings-check/src-tauri/build.rs` の identifier だけを com.localmeetingnotes.updatecheck に変更してビルドした。`LMN_TEST_EXE` を `.validation/update-settings-app/UpdateCheck.exe` の絶対パスにして `node scripts/test-rust-dev.cjs --stable --setup` を実行し、保存、再起動後のオフ表示、文字起こしと分割音声の再処理を確認。隔離ビルドは配布しない。
+- Windows 更新ワーカーは `.validation/lmn-restart-99c0e0fa5c1d46f18dadb269f0d030be` の模擬インストーラーで成功時のみ再起動、通常終了、失敗時の復元と設定保持を確認。Mac 実機、署名した配布物の更新、新バージョンを使った公開経路の検証は未実施。
+
 ## Windows・Mac 共通 Rust 版 v1.3.0
 
 - Windows Server 2025 の Actions で WebView2 がデバッグ用ポート指定を反映せず、セットアップ画面が出ていても CDP の接続がタイムアウトした。待ち時間を増やしても解消しない。CI では `verify-windows-ui.ps1` がインストールしたアプリのプロセスに限定して UI Automation を使う。画面遷移中は消えた要素の Name が null になり得る。ローカルの CDP テストと同じ `makeSplitFixture` で6分割の両トラックを生成する。
