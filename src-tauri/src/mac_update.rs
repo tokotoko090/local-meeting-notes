@@ -73,6 +73,7 @@ pub fn launch_update(
     version: &str,
     size: u64,
     digest: &str,
+    restart: bool,
 ) -> Result<(), String> {
     let app = bundle()?;
     let updates = archive
@@ -90,7 +91,12 @@ pub fn launch_update(
 
     // The worker authenticates the manifest again before acknowledging
     // startup, waits for this PID, then hashes a private copy of the ZIP.
-    let mut child = signed_command(&executable, "--apply", manifest, version, size, digest)?
+    let action = if restart {
+        "--apply-and-restart"
+    } else {
+        "--apply"
+    };
+    let mut child = signed_command(&executable, action, manifest, version, size, digest)?
         .arg(archive)
         .arg(app)
         .arg(process::id().to_string())

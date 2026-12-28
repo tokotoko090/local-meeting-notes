@@ -102,7 +102,8 @@ private func verifyManifest(_ args: [String]) throws -> Release {
 
 private func apply() throws {
     let args = CommandLine.arguments
-    guard (args.count == 7 && args[1] == "--verify") || (args.count == 11 && args[1] == "--apply") else {
+    let restart = args.count == 11 && args[1] == "--apply-and-restart"
+    guard (args.count == 7 && args[1] == "--verify") || (args.count == 11 && args[1] == "--apply") || restart else {
         throw UpdateError("Invalid arguments for the Mac update worker.")
     }
     let release = try verifyManifest(args)
@@ -125,8 +126,8 @@ private func apply() throws {
     }
     let marker = updates.appendingPathComponent("applying")
     let failure = updates.appendingPathComponent("update-error.txt")
+    let bundle = URL(fileURLWithPath: args[8]).standardizedFileURL
     do {
-        let bundle = URL(fileURLWithPath: args[8]).standardizedFileURL
         let parent = bundle.deletingLastPathComponent()
 #if LMN_UPDATE_TEST
         let installDirectories = ProcessInfo.processInfo.environment["LMN_TEST_INSTALL_DIR"]
@@ -184,6 +185,16 @@ private func apply() throws {
     } catch {
         try? Data(error.localizedDescription.utf8).write(to: failure, options: .atomic)
         throw error
+    }
+    // The scope above releases the startup guard before Launch Services opens the new bundle.
+    if restart {
+        do {
+            try run("/usr/bin/open", [bundle.path])
+        } catch {
+            let message = "Update installed but restart failed: \(error.localizedDescription)"
+            try? Data(message.utf8).write(to: failure, options: .atomic)
+            throw UpdateError(message)
+        }
     }
 }
 

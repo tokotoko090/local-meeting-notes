@@ -4,7 +4,8 @@ param(
   [Parameter(Mandatory)][long]$Length,
   [Parameter(Mandatory)][string]$InstallDir,
   [Parameter(Mandatory)][int]$DesktopPid,
-  [Parameter(Mandatory)][int]$BackendPid
+  [Parameter(Mandatory)][int]$BackendPid,
+  [switch]$Restart
 )
 $ErrorActionPreference = 'Stop'
 $state = Join-Path $PSScriptRoot 'applying'
@@ -84,3 +85,13 @@ if ($backup -and [IO.Path]::GetDirectoryName($backup) -eq $InstallDir -and [IO.P
   Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $failure,$Installer -Force -ErrorAction SilentlyContinue
+if ($Restart) {
+  # Only reopen the installed app after releasing the startup guard. A launch
+  # failure must never roll back an otherwise successful installation.
+  try {
+    Start-Process -FilePath $exe -WorkingDirectory $InstallDir
+  } catch {
+    [IO.File]::WriteAllText($failure, "Update installed but restart failed: " + $_.Exception.Message)
+    exit 1
+  }
+}

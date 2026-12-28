@@ -247,6 +247,16 @@ async function exercise(web, run, profile, sample, split) {
   console.log('PASS initial setup, effective device', marker.actual);
   await wait('both audio meters', () => evaluate(() => document.querySelectorAll('.meter').length === 2));
   await screenshot('ready');
+  if (stable) {
+    await evaluate(() => document.querySelector('button[aria-label="設定"]').click());
+    await wait('automatic updates default on', () => evaluate(() => document.querySelector('.updates input')?.checked));
+    await screenshot('update-settings');
+    await evaluate(() => document.querySelector('.updates input').click());
+    await button('設定を保存');
+    await wait('saved update preference', () => evaluate(() => !!document.querySelector('.recorder')));
+    assert.equal(json(path.join(profile, 'updates', 'preferences.json')).enabled, false);
+    console.log('PASS Stable update preference saved through WebView');
+  }
   assert.equal(fs.readdirSync(output).length, 0, 'Preview wrote a recording');
   if (record) await exerciseRecording(web, run, output);
   await open(sample);
@@ -396,6 +406,23 @@ async function main() {
   fs.renameSync(path.join(split, 'mic_002.wav'), path.join(run, 'removed-part.wav'));
   await launch(run, profile, async web => {
     await waitFor('ready after restart', () => web.evaluate(() => !!document.querySelector('.recorder')));
+    if (stable) {
+      await web.evaluate(() => document.querySelector('button[aria-label="設定"]').click());
+      await waitFor('update setting after restart', () => web.evaluate(() =>
+        document.querySelector('.updates input')?.checked === false));
+      if (process.argv.includes('--check-update')) {
+        const {button, wait, screenshot} = controls(web, run);
+        await button('更新を確認');
+        await wait('manual release lookup', () => web.evaluate(() =>
+          /最新バージョンを使用しています|をダウンロード/.test(document.querySelector('.updates').innerText)), 60000);
+        await screenshot('update-result');
+        assert.deepEqual(fs.readdirSync(path.join(profile, 'updates')), ['preferences.json']);
+        console.log('PASS manual GitHub check with automatic updates off, no download');
+      }
+      await controls(web, run).button('キャンセル');
+      await waitFor('back to recorder', () => web.evaluate(() => !!document.querySelector('.recorder')));
+      console.log('PASS Stable update preference preserved');
+    }
     assert.equal(await web.evaluate(() => document.querySelector('footer button')?.parentElement.title), path.join(profile,'output'));
     assert.ok(fs.readFileSync(path.join(sample, 'chatgpt_prompt.md'),'utf8').includes('動作確認 🎙️'));
     console.log('PASS restart skips setup, profile and prompt preserved');

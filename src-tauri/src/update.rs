@@ -84,6 +84,7 @@ fn version(s: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+#[derive(Clone)]
 struct Asset {
     url: String,
     size: u64,
@@ -126,24 +127,46 @@ impl Asset {
         Ok(())
     }
 
-    fn save(&self, input: impl Read, path: &Path) -> Result<()> {
+    fn save(&self, input: impl Read, path: &Path, progress: impl Fn(u8)) -> Result<()> {
         let mut tmp = tempfile::Builder::new()
             .suffix(".part")
             .tempfile_in(path.parent().unwrap())
             .map_err(io_error)?;
-        if io::copy(&mut input.take(self.size + 1), &mut tmp).map_err(io_error)? != self.size {
+        let mut input = input.take(self.size + 1);
+        let mut buffer = [0u8; 64 * 1024];
+        let mut written = 0;
+        let mut reported = 0;
+        loop {
+            let n = match input.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(io_error(e)),
+            };
+            tmp.write_all(&buffer[..n]).map_err(io_error)?;
+            written += n as u64;
+            // Reserve 100% for successful verification and atomic replacement.
+            let percent = (written * 100 / self.size).min(99) as u8;
+            if percent > reported {
+                progress(percent);
+                reported = percent;
+            }
+        }
+        if written != self.size {
             return Err(MISMATCH.into());
         }
         tmp.flush().map_err(io_error)?;
         tmp.as_file().sync_all().map_err(io_error)?;
         self.verify(tmp.path())?;
         tmp.persist(path).map_err(|e| io_error(e.error))?;
+        progress(100);
         Ok(())
     }
 }
 
-struct Candidate {
-    release: String,
+#[derive(Clone)]
+pub struct Candidate {
+    pub release: String,
     name: String,
     binary: Asset,
     #[cfg(target_os = "macos")]
@@ -223,8 +246,8 @@ fn get(client: &Client, url: &str, timeout: u64) -> Result<reqwest::blocking::Re
     Ok(response)
 }
 
-pub fn prepare(root: &Path) -> Result<Option<Prepared>> {
-    let client = Client::builder()
+fn client() -> Result<Client> {
+    Client::builder()
         .user_agent(format!("LocalMeetingNotes/{CURRENT}"))
         .https_only(true)
         .connect_timeout(Duration::from_secs(15))
@@ -239,7 +262,11 @@ pub fn prepare(root: &Path) -> Result<Option<Prepared>> {
             }
         }))
         .build()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+pub fn check() -> Result<Option<Candidate>> {
+    let client = client()?;
     let mut newest: Option<Candidate> = None;
     for page in 1..=10 {
         let response = get(&client, &format!("{API}?per_page=100&page={page}"), 15)?;
@@ -261,9 +288,11 @@ pub fn prepare(root: &Path) -> Result<Option<Prepared>> {
             return Err(INVALID.into());
         }
     }
-    let Some(candidate) = newest else {
-        return Ok(None);
-    };
+    Ok(newest)
+}
+
+pub fn download(root: &Path, candidate: Candidate, progress: impl Fn(u8)) -> Result<Prepared> {
+    let client = client()?;
     #[cfg(target_os = "macos")]
     let manifest = {
         let info = &candidate.manifest;
@@ -290,15 +319,17 @@ pub fn prepare(root: &Path) -> Result<Option<Prepared>> {
     if candidate.binary.verify(&file).is_err() {
         candidate
             .binary
-            .save(get(&client, &candidate.binary.url, 600)?, &file)?;
+            .save(get(&client, &candidate.binary.url, 600)?, &file, progress)?;
+    } else {
+        progress(100);
     }
-    Ok(Some(Prepared {
+    Ok(Prepared {
         version: candidate.release,
         file,
         binary: candidate.binary,
         #[cfg(target_os = "macos")]
         manifest,
-    }))
+    })
 }
 
 pub struct Prepared {
@@ -309,8 +340,23 @@ pub struct Prepared {
     manifest: String,
 }
 
+#[cfg(test)]
+pub(crate) fn test_prepared(root: &Path) -> Prepared {
+    Prepared {
+        version: "2.0.0".into(),
+        file: root.join("missing"),
+        binary: Asset {
+            url: String::new(),
+            size: 3,
+            digest: String::new(),
+        },
+        #[cfg(target_os = "macos")]
+        manifest: String::new(),
+    }
+}
+
 impl Prepared {
-    pub fn launch(&self) -> Result<()> {
+    pub fn launch(&self, restart: bool) -> Result<()> {
         self.binary.verify(&self.file)?;
         #[cfg(windows)]
         {
@@ -319,7 +365,7 @@ impl Prepared {
             File::create_new(&marker)
                 .and_then(|mut f| f.write_all(b"queued"))
                 .map_err(io_error)?;
-            let result = self.windows_worker(dir);
+            let result = self.windows_worker(dir, restart);
             if result.is_err() {
                 let _ = fs::remove_file(marker);
             }
@@ -339,6 +385,7 @@ impl Prepared {
                 &self.version,
                 self.binary.size,
                 &self.binary.digest,
+                restart,
             )
         }
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -346,7 +393,7 @@ impl Prepared {
     }
 
     #[cfg(windows)]
-    fn windows_worker(&self, dir: &Path) -> Result<()> {
+    fn windows_worker(&self, dir: &Path, restart: bool) -> Result<()> {
         let exe = std::env::current_exe().map_err(io_error)?;
         let install = exe.parent().ok_or(INVALID)?;
         if exe.file_name() != Some("LocalMeetingNotes.exe".as_ref())
@@ -368,6 +415,7 @@ impl Prepared {
             .arg(self.binary.size.to_string())
             .arg(install)
             .args([&pid, &pid])
+            .args(restart.then_some("-Restart"))
             .stderr(File::create(dir.join("update-worker.log")).map_err(io_error)?)
             .spawn()
             .map_err(io_error)?;
@@ -469,6 +517,25 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn download_reuses_only_verified_installers() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("updates");
+        fs::create_dir(&dir).unwrap();
+        let mut candidate = select(&[release("2.0.0")], "1.3.0").unwrap().unwrap();
+        // A cache hit must succeed even when a fresh download cannot start.
+        candidate.binary.url.clear();
+        let file = dir.join(&candidate.name);
+        fs::write(&file, b"abc").unwrap();
+        let percent = std::cell::Cell::new(0);
+        let prepared = download(temp.path(), candidate.clone(), |p| percent.set(p)).unwrap();
+        assert_eq!(prepared.version, "2.0.0");
+        assert_eq!(percent.get(), 100);
+        fs::write(&file, b"abd").unwrap();
+        assert!(download(temp.path(), candidate, |_| panic!("unexpected progress")).is_err());
+    }
+
+    #[test]
     fn bad_download_never_replaces_good_file_and_launch_rechecks_it() {
         let temp = tempfile::tempdir().unwrap();
         let file = temp.path().join("update");
@@ -476,9 +543,20 @@ mod tests {
             .unwrap()
             .unwrap()
             .binary;
-        asset.save(&b"abc"[..], &file).unwrap();
+        let percent = std::cell::Cell::new(0);
+        let progress = |p| {
+            assert!(p > percent.get() && p <= 100);
+            if p == 100 {
+                asset.verify(&file).unwrap();
+            }
+            percent.set(p);
+        };
+        asset.save(&b"abc"[..], &file, progress).unwrap();
+        assert_eq!(percent.get(), 100);
         for bad in [&b"ab"[..], b"abd", b"abcd"] {
-            assert!(asset.save(bad, &file).is_err());
+            percent.set(0);
+            assert!(asset.save(bad, &file, progress).is_err());
+            assert!(percent.get() < 100);
             assert_eq!(fs::read(&file).unwrap(), b"abc");
             assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
         }
@@ -490,7 +568,8 @@ mod tests {
             #[cfg(target_os = "macos")]
             manifest: String::new(),
         };
-        assert_eq!(update.launch().unwrap_err(), MISMATCH);
+        assert_eq!(update.launch(false).unwrap_err(), MISMATCH);
+        assert_eq!(update.launch(true).unwrap_err(), MISMATCH);
     }
 
     #[test]
@@ -535,7 +614,7 @@ mod tests {
                 binary,
                 version: "2.0.0".into(),
             }
-            .launch()
+            .launch(false)
             .unwrap();
             return;
         }

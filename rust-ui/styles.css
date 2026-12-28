@@ -87,8 +87,12 @@ header { min-height: 68px; border-bottom: 1px solid var(--line); background: #ff
 footer { font-size: 12px; color: var(--muted); min-height: 49px; border-top: 1px solid var(--line); }
 footer button.quiet { font-weight: 500; }
 .update-ready { color: var(--green); font-weight: 600; }
-.update-error summary { cursor: pointer; }
-.update-error p { margin-top: 6px; color: inherit; }
+.updates { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.updates h2 { font-size: 13px; font-weight: 650; }
+.updates > .row { flex-wrap: wrap; gap: 6px 13px; }
+.updates .row > :is(button, [role="status"]) { margin-left: auto; }
+.updates button { font-size: 12px; min-height: 34px; }
+.updates progress { flex: 1; min-width: 70px; }
 main {
   flex: 1;
   display: flex;
@@ -206,6 +210,12 @@ dialog p { margin: 10px 0 20px; }
 dialog::backdrop { background: #0c231c66; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 4px #c4443b26; } 50% { box-shadow: 0 0 0 8px #c4443b00; } }
+@media (max-height: 790px) {
+  .workspace:has(.updates) { gap: 10px; }
+  .form:has(.updates) { gap: 10px; padding-block: 16px; }
+  .form:has(.updates) .prompt textarea { height: 14vh; min-height: 88px; }
+  .updates { gap: 5px; padding-top: 6px; }
+}
 @media (max-height: 640px) {
   header { min-height: 55px; }
   main { padding-block: 12px; }
